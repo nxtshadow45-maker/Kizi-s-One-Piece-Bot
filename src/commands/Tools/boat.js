@@ -286,9 +286,9 @@ export default {
 
     if (cfg.manualChannelId) {
       const channel = await client.channels.fetch(cfg.manualChannelId).catch(() => null);
-      const request = '📜 Departure request: <@' + interaction.user.id + '> wants to sail aboard **' +
-        boat.name + '** (' + formatShip(boat) + ') from **' + canonicalFrom + '** to **' +
-        canonicalTo + '**. Sailing log: https://discord.com/channels/' + guildId + '/' +
+      const request = '📜 Departure request: <@' + interaction.user.id + '> wants to sail aboard ' +
+        formatShip(boat) + ' from **' + canonicalFrom + '** to **' + canonicalTo +
+        '**. Sailing log: https://discord.com/channels/' + guildId + '/' +
         sailingPost.id + '. Staff can confirm with /boat confirm user:' + interaction.user.toString() + '.';
       const allowedMentions = { users: [interaction.user.id], parse: [] };
       if (channel?.type === ChannelType.GuildForum && channel.id === forum.id) {
