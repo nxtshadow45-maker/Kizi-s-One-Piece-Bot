@@ -1,5 +1,5 @@
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
-import { formatCurrency, getEconomyData } from '../../utils/economy.js';
+import { formatCurrency } from '../../utils/economy.js';
 import { adjustBerries, isStaff, loadJourneyConfig } from '../../services/berryRpg.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import {
@@ -206,6 +206,7 @@ export default {
 
       activeShipyardUsers.add(lockKey);
       let debited = false;
+      let newBalance = null;
       let shipSaveStarted = false;
       let createdBoatId = null;
       let boatsBefore = [];
@@ -226,7 +227,7 @@ export default {
         const boatsAfter = [...boatsBefore, boat];
 
         if (action === 'buy') {
-          await adjustBerries(client, guildId, recipient.id, -price);
+          newBalance = await adjustBerries(client, guildId, recipient.id, -price);
           debited = true;
         }
 
@@ -245,7 +246,7 @@ export default {
           ? ' The custom-price field was ignored; the catalog price was used.'
           : '';
         const balanceNote = action === 'buy'
-          ? '\nRemaining wallet: ' + formatCurrency((await getEconomyData(client, guildId, recipient.id)).wallet)
+          ? '\nRemaining wallet: ' + formatCurrency(newBalance)
           : '';
         return replyAfterDefer(interaction,
           '⚓ **Ship purchased!**\n' + recipient.toString() + ' now owns ' +
