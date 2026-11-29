@@ -162,7 +162,8 @@ export default {
       const journey = (await getJourneys(client, guildId))[interaction.user.id];
       if (!journey) return replyAfterDefer(interaction, 'You do not have an active journey.');
 
-      const journeyBoat = {
+      const ownedBoats = await getBoats(client, guildId, interaction.user.id);
+      const journeyBoat = ownedBoats.find(boat => boat.id === journey.boatId) || {
         name: journey.boatName,
         shipClass: journey.boatClass,
         quality: journey.boatQuality,
