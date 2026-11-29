@@ -6,6 +6,7 @@ import {
   formatShip,
   getBoats,
   getShipSpeedMultiplier,
+  MAX_TRAVEL_DURATION_MS,
 } from '../../services/berryShips.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
@@ -177,7 +178,7 @@ export default {
 
       const progress = getJourneyProgress(journey);
       const next = Math.min(100, progress + 25);
-      const durationMs = Math.min(180000, Math.max(15000,
+      const durationMs = Math.min(MAX_TRAVEL_DURATION_MS, Math.max(15000,
         Number(journey.durationMs) || Number(journey.durationMinutes || 3) * 60000,
       ));
       const remainingSeconds = Math.max(0, Math.ceil((durationMs * (1 - progress / 100)) / 1000));
