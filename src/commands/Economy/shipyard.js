@@ -1,108 +1,304 @@
-import { SlashCommandBuilder } from 'discord.js';
-import { formatCurrency } from '../../utils/economy.js';
-import { adjustBerries, isStaff } from '../../services/berryRpg.js';
+import { MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { formatCurrency, getEconomyData } from '../../utils/economy.js';
+import { adjustBerries, isStaff, loadJourneyConfig } from '../../services/berryRpg.js';
+import { InteractionHelper } from '../../utils/interactionHelper.js';
 import {
-  createBoat, formatShip, getBoats, priceBoat, saveBoats, SHIP_CLASSES, SHIP_QUALITIES,
+  calculateTravelDuration,
+  createBoat,
+  formatShip,
+  getBoats,
+  getShipSpeedMultiplier,
+  priceBoat,
+  saveBoats,
+  SHIP_CLASSES,
+  SHIP_QUALITIES,
+  CUSTOM_SHIP_PRICE_MIN,
+  CUSTOM_SHIP_PRICE_MAX,
 } from '../../services/berryShips.js';
 
 const classChoices = Object.entries(SHIP_CLASSES).map(([value, ship]) => ({ name: ship.label, value }));
 const qualityChoices = Object.entries(SHIP_QUALITIES).map(([value, quality]) => ({ name: quality.label, value }));
+const activeShipyardUsers = new Set();
+
+function defaultShipName(shipClass, boats) {
+  const base = shipClass === 'custom' ? 'Custom Ship' : SHIP_CLASSES[shipClass].label;
+  const names = new Set(boats.map(boat => String(boat.name || '').toLowerCase()));
+  if (!names.has(base.toLowerCase())) return base;
+
+  for (let suffix = 2; suffix < 1000; suffix += 1) {
+    const candidate = base + ' ' + suffix;
+    if (!names.has(candidate.toLowerCase())) return candidate;
+  }
+  return base + ' ' + Date.now().toString(36);
+}
+
+function buildCatalog() {
+  const lines = Object.entries(SHIP_CLASSES).map(([shipClass, ship]) => {
+    const qualityPrices = Object.entries(SHIP_QUALITIES).map(([quality, spec]) =>
+      '**' + spec.label + ':** ' + formatCurrency(priceBoat(shipClass, quality)),
+    );
+    return '**' + ship.label.toUpperCase() + '**\n' +
+      qualityPrices.map(price => '> ' + price).join('\n');
+  });
+
+  return [
+    '⚓ **SHIPYARD CATALOG**',
+    '',
+    ...lines.flatMap((line, index) => index < lines.length - 1 ? [line, ''] : [line]),
+    '',
+    'Choose /shipyard buy to select a class and quality. Names are optional.',
+    'Advanced / Custom base prices can be set from ' +
+      formatCurrency(CUSTOM_SHIP_PRICE_MIN) + ' to ' + formatCurrency(CUSTOM_SHIP_PRICE_MAX) +
+      '; quality adjusts the final cost.',
+  ].join('\n');
+}
+
+function addPurchaseOptions(subcommand, includeRecipient = false) {
+  subcommand
+    .addStringOption(option => option.setName('ship_class')
+      .setDescription('Choose Caravel, Brigantine, or Advanced / Custom')
+      .addChoices(...classChoices)
+      .setRequired(true))
+    .addStringOption(option => option.setName('quality')
+      .setDescription('Choose Standard, Fast, Damaged, or Special Vessel')
+      .addChoices(...qualityChoices)
+      .setRequired(true))
+    .addStringOption(option => option.setName('name')
+      .setDescription('Optional ship name; a unique class-based name is used if blank')
+      .setMaxLength(80))
+    .addIntegerOption(option => option.setName('price')
+      .setDescription('Advanced / Custom base price only; ignored for catalog ships')
+      .setMinValue(1)
+      .setMaxValue(CUSTOM_SHIP_PRICE_MAX));
+
+  if (includeRecipient) {
+    subcommand.addUserOption(option => option.setName('user')
+      .setDescription('Member receiving the staff-granted ship')
+      .setRequired(true));
+  }
+
+  return subcommand;
+}
+
+function replyAfterDefer(interaction, content) {
+  return InteractionHelper.safeEditReply(interaction, {
+    content,
+    allowedMentions: { parse: [] },
+  });
+}
 
 export default {
   data: new SlashCommandBuilder()
     .setName('shipyard')
-    .setDescription('Buy, manage, or review your ships.')
-    .addStringOption(option => option.setName('action').setDescription('Shipyard action').setRequired(true)
-      .addChoices(
-        { name: 'Show ship catalog', value: 'catalog' },
-        { name: 'Show my ships', value: 'boats' },
-        { name: 'Buy a ship', value: 'buy' },
-        { name: 'Grant a ship (staff)', value: 'grant' },
-        { name: 'Rename a ship', value: 'rename' },
-        { name: 'Remove a ship', value: 'delete' }
-      ))
-    .addStringOption(option => option.setName('ship_class').setDescription('Ship classification').addChoices(...classChoices))
-    .addStringOption(option => option.setName('quality').setDescription('How well the ship sails').addChoices(...qualityChoices))
-    .addStringOption(option => option.setName('name').setDescription('Your boat name or new name').setMaxLength(80))
-    .addIntegerOption(option => option.setName('price').setDescription('Custom ship base price (200,000,000 Berries or more)').setMinValue(200000000).setMaxValue(2000000000))
-    .addStringOption(option => option.setName('boat').setDescription('Choose one of your ships').setAutocomplete(true))
-    .addUserOption(option => option.setName('user').setDescription('Member receiving the staff-granted ship')),
+    .setDescription('Browse, buy, and manage your fleet.')
+    .addSubcommand(subcommand => subcommand
+      .setName('catalog')
+      .setDescription('View ship classes, qualities, and prices'))
+    .addSubcommand(subcommand => subcommand
+      .setName('boats')
+      .setDescription('View your ships and sailing speeds'))
+    .addSubcommand(subcommand => addPurchaseOptions(
+      subcommand.setName('buy').setDescription('Buy a ship with Berries'),
+    ))
+    .addSubcommand(subcommand => addPurchaseOptions(
+      subcommand.setName('grant').setDescription('Grant a ship to a member (Admin)'),
+      true,
+    ))
+    .addSubcommand(subcommand => subcommand
+      .setName('rename')
+      .setDescription('Rename one of your ships')
+      .addStringOption(option => option.setName('boat')
+        .setDescription('Choose one of your ships')
+        .setAutocomplete(true)
+        .setRequired(true))
+      .addStringOption(option => option.setName('name')
+        .setDescription('New ship name')
+        .setMaxLength(80)
+        .setRequired(true)))
+    .addSubcommand(subcommand => subcommand
+      .setName('delete')
+      .setDescription('Remove a ship from your fleet')
+      .addStringOption(option => option.setName('boat')
+        .setDescription('Choose one of your ships')
+        .setAutocomplete(true)
+        .setRequired(true))),
 
   async autocomplete(interaction, client) {
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== 'boat') return interaction.respond([]);
+
     const boats = await getBoats(client, interaction.guildId, interaction.user.id);
-    const query = String(interaction.options.getFocused() || '').toLowerCase();
-    return interaction.respond(boats.filter(boat => boat.name.toLowerCase().includes(query) || boat.id.startsWith(query)).slice(0, 25)
+    const query = String(focused.value || '').toLowerCase();
+    return interaction.respond(boats
+      .filter(boat => String(boat.name || '').toLowerCase().includes(query) || boat.id.startsWith(query))
+      .slice(0, 25)
       .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: boat.id })));
   },
 
-  async execute(interaction, config, client) {
-    const action = interaction.options.getString('action');
+  async execute(interaction, _config, client) {
+    if (!interaction.guild) {
+      return interaction.reply({
+        content: 'Use the shipyard in a server.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    const action = interaction.options.getSubcommand();
+    if (action === 'grant' && !isStaff(interaction)) {
+      return interaction.reply({
+        content: 'This command requires the Admin role.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    if (!await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) {
+      return;
+    }
+
     const guildId = interaction.guildId;
-    const current = await getBoats(client, guildId, interaction.user.id);
 
     if (action === 'catalog') {
-      const lines = Object.entries(SHIP_CLASSES).map(([shipClass, ship]) => {
-        const examples = Object.entries(SHIP_QUALITIES).map(([quality, spec]) => {
-          const base = shipClass === 'custom' ? ship.basePrice : ship.basePrice;
-          return spec.label + ': ' + formatCurrency(Math.round(base * spec.priceMultiplier));
-        }).join(' • ');
-        return '**' + ship.label + '** — ' + examples;
-      });
-      return interaction.reply({ content: '⚓ **Shipyard Catalog**\n' + lines.join('\n') + '\n\nUse /shipyard action:buy to purchase and name a ship. Custom ships start at 200,000,000 Berries.', ephemeral: true });
+      return replyAfterDefer(interaction, buildCatalog());
     }
 
     if (action === 'boats') {
-      return interaction.reply({ content: current.length ? '🚢 **Your ships**\n' + current.map(boat => '• ' + formatShip(boat)).join('\n') : 'You do not own a ship yet. Use /shipyard action:catalog to browse the shipyard.', ephemeral: true });
+      const boats = await getBoats(client, guildId, interaction.user.id);
+      if (!boats.length) {
+        return replyAfterDefer(interaction, '🚢 Your fleet is empty. Run /shipyard catalog to browse ships.');
+      }
+
+      const journeyConfig = await loadJourneyConfig(client, guildId);
+      const entries = boats.map(boat => {
+        const travelSeconds = Math.ceil(calculateTravelDuration(journeyConfig.durationMinutes, boat) / 1000);
+        const speed = getShipSpeedMultiplier(boat);
+        const payment = Number(boat.price) > 0 ? 'Purchased for ' + formatCurrency(boat.price) : 'Granted to your fleet';
+        return '• ' + formatShip(boat) +
+          '\n  ' + speed.toFixed(2) + '× base speed • about ' + travelSeconds +
+          ' seconds per configured route • ' + payment;
+      });
+      return replyAfterDefer(interaction, '🚢 **Your Fleet**\n' + entries.join('\n'));
     }
 
     if (action === 'buy' || action === 'grant') {
       const shipClass = interaction.options.getString('ship_class');
       const quality = interaction.options.getString('quality');
-      const name = String(interaction.options.getString('name') || '').trim();
+      const requestedName = String(interaction.options.getString('name') || '').trim().slice(0, 80);
+      const customPrice = interaction.options.getInteger('price');
       const recipient = action === 'grant' ? interaction.options.getUser('user') : interaction.user;
-      if (action === 'grant' && !isStaff(interaction)) return interaction.reply({ content: 'This command requires the Admin role.', ephemeral: true });
-      if (!shipClass || !quality || !name || !recipient) return interaction.reply({ content: 'Choose a ship class, quality, name, and (for staff grants) recipient.', ephemeral: true });
-      if (recipient.bot) return interaction.reply({ content: 'Ships can only be assigned to people.', ephemeral: true });
+
+      if (!shipClass || !quality || !recipient || recipient.bot) {
+        return replyAfterDefer(interaction, 'Choose a valid ship class and quality. Ships can only be assigned to people.');
+      }
 
       let price;
       try {
-        price = priceBoat(shipClass, quality, interaction.options.getInteger('price'));
+        price = priceBoat(shipClass, quality, customPrice);
       } catch (error) {
-        return interaction.reply({ content: error.message, ephemeral: true });
+        return replyAfterDefer(interaction, error.message);
       }
 
-      const recipientBoats = recipient.id === interaction.user.id ? current : await getBoats(client, guildId, recipient.id);
-      if (recipientBoats.some(boat => boat.name.toLowerCase() === name.toLowerCase())) return interaction.reply({ content: 'You already have a ship with that name. Choose a different name.', ephemeral: true });
-      if (action === 'buy') {
-        try {
-          await adjustBerries(client, guildId, interaction.user.id, -price);
-        } catch (error) {
-          return interaction.reply({ content: error.message || 'You do not have enough Berries for that ship.', ephemeral: true });
+      const lockKey = guildId + ':' + recipient.id;
+      if (activeShipyardUsers.has(lockKey)) {
+        return replyAfterDefer(interaction, 'A ship purchase or grant for this member is already being saved. Please wait a moment.');
+      }
+
+      activeShipyardUsers.add(lockKey);
+      let debited = false;
+      let shipSaveStarted = false;
+      let boatsBefore = [];
+      try {
+        boatsBefore = await getBoats(client, guildId, recipient.id);
+        const name = requestedName || defaultShipName(shipClass, boatsBefore);
+        if (boatsBefore.some(boat => String(boat.name || '').toLowerCase() === name.toLowerCase())) {
+          return replyAfterDefer(interaction, 'You already have a ship with that name. Choose another name or leave it blank for a unique default.');
         }
-      }
 
-      const boat = createBoat({ name, shipClass, quality, price: action === 'buy' ? price : 0 });
-      recipientBoats.push(boat);
-      await saveBoats(client, guildId, recipient.id, recipientBoats);
-      const costText = action === 'buy' ? ' for ' + formatCurrency(price) : ' (granted by staff)';
-      return interaction.reply({ content: '⚓ ' + recipient.toString() + ' now owns ' + formatShip(boat) + costText + '.', ephemeral: true });
+        const boat = createBoat({
+          name,
+          shipClass,
+          quality,
+          price: action === 'buy' ? price : 0,
+        });
+        const boatsAfter = [...boatsBefore, boat];
+
+        if (action === 'buy') {
+          await adjustBerries(client, guildId, recipient.id, -price);
+          debited = true;
+        }
+
+        shipSaveStarted = true;
+        await saveBoats(client, guildId, recipient.id, boatsAfter);
+        const savedBoats = await getBoats(client, guildId, recipient.id);
+        if (!savedBoats.some(savedBoat => savedBoat.id === boat.id)) {
+          throw new Error('The ship was not confirmed in your saved fleet.');
+        }
+
+        const costText = action === 'buy'
+          ? ' for ' + formatCurrency(price)
+          : ' (granted by staff)';
+        const nameNote = requestedName ? '' : ' We gave it the unique name **' + boat.name + '**.';
+        const priceNote = action === 'buy' && shipClass !== 'custom' && customPrice !== null
+          ? ' The custom-price field was ignored; the catalog price was used.'
+          : '';
+        const balanceNote = action === 'buy'
+          ? '\nRemaining wallet: ' + formatCurrency((await getEconomyData(client, guildId, recipient.id)).wallet)
+          : '';
+        return replyAfterDefer(interaction,
+          '⚓ **Ship purchased!**\n' + recipient.toString() + ' now owns ' +
+          formatShip(boat) + costText + '.' + nameNote + priceNote + balanceNote,
+        );
+      } catch (error) {
+        let rollbackFailed = false;
+        if (shipSaveStarted) {
+          try {
+            await saveBoats(client, guildId, recipient.id, boatsBefore);
+          } catch {
+            rollbackFailed = true;
+          }
+        }
+        if (debited && !rollbackFailed) {
+          await adjustBerries(client, guildId, recipient.id, price).catch(() => {
+            rollbackFailed = true;
+          });
+        }
+        const detail = rollbackFailed
+          ? ' A rollback could not be confirmed; please ask an Admin to check your fleet and Berry balance before retrying.'
+          : '';
+        return replyAfterDefer(interaction,
+          (action === 'buy' ? 'The purchase' : 'The ship grant') +
+          ' could not be completed. No charge should remain.' + detail,
+        );
+      } finally {
+        activeShipyardUsers.delete(lockKey);
+      }
     }
 
+    const boats = await getBoats(client, guildId, interaction.user.id);
     const boatId = interaction.options.getString('boat');
-    const index = current.findIndex(boat => boat.id === boatId);
-    if (index < 0) return interaction.reply({ content: 'Choose one of your ships from the boat option.', ephemeral: true });
+    const index = boats.findIndex(boat => boat.id === boatId);
+    if (index < 0) {
+      return replyAfterDefer(interaction, 'Choose one of your ships from the boat option.');
+    }
 
     if (action === 'rename') {
-      const name = String(interaction.options.getString('name') || '').trim();
-      if (!name) return interaction.reply({ content: 'Enter the ship’s new name.', ephemeral: true });
-      if (current.some((boat, boatIndex) => boatIndex !== index && boat.name.toLowerCase() === name.toLowerCase())) return interaction.reply({ content: 'You already have a ship with that name.', ephemeral: true });
-      current[index].name = name.slice(0, 80);
-      await saveBoats(client, guildId, interaction.user.id, current);
-      return interaction.reply({ content: 'Renamed your ship to **' + current[index].name + '**.', ephemeral: true });
+      const name = String(interaction.options.getString('name') || '').trim().slice(0, 80);
+      if (!name) return replyAfterDefer(interaction, 'Enter the ship’s new name.');
+      if (boats.some((boat, boatIndex) =>
+        boatIndex !== index && String(boat.name || '').toLowerCase() === name.toLowerCase()
+      )) {
+        return replyAfterDefer(interaction, 'You already have a ship with that name.');
+      }
+      boats[index].name = name;
+      await saveBoats(client, guildId, interaction.user.id, boats);
+      return replyAfterDefer(interaction, '🚢 Renamed your ship to **' + name + '**.');
     }
 
-    current.splice(index, 1);
-    await saveBoats(client, guildId, interaction.user.id, current);
-    return interaction.reply({ content: 'Removed that ship from your fleet.', ephemeral: true });
-  }
+    if (action === 'delete') {
+      boats.splice(index, 1);
+      await saveBoats(client, guildId, interaction.user.id, boats);
+      return replyAfterDefer(interaction, '🗑️ Removed that ship from your fleet.');
+    }
+
+    return replyAfterDefer(interaction, 'Choose a shipyard action.');
+  },
 };
