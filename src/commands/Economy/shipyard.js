@@ -205,6 +205,7 @@ export default {
       activeShipyardUsers.add(lockKey);
       let debited = false;
       let shipSaveStarted = false;
+      let createdBoatId = null;
       let boatsBefore = [];
       try {
         boatsBefore = await getBoats(client, guildId, recipient.id);
@@ -219,6 +220,7 @@ export default {
           quality,
           price: action === 'buy' ? price : 0,
         });
+        createdBoatId = boat.id;
         const boatsAfter = [...boatsBefore, boat];
 
         if (action === 'buy') {
@@ -252,6 +254,10 @@ export default {
         if (shipSaveStarted) {
           try {
             await saveBoats(client, guildId, recipient.id, boatsBefore);
+            const restoredBoats = await getBoats(client, guildId, recipient.id);
+            if (createdBoatId && restoredBoats.some(savedBoat => savedBoat.id === createdBoatId)) {
+              rollbackFailed = true;
+            }
           } catch {
             rollbackFailed = true;
           }
@@ -261,12 +267,17 @@ export default {
             rollbackFailed = true;
           });
         }
+        if (action === 'buy' && !debited && error.message === 'Not enough berries for this purchase.') {
+          return replyAfterDefer(interaction,
+            'You need ' + formatCurrency(price) + ' in your wallet to buy this ship. No Berries were deducted.',
+          );
+        }
         const detail = rollbackFailed
           ? ' A rollback could not be confirmed; please ask an Admin to check your fleet and Berry balance before retrying.'
-          : '';
+          : ' No charge should remain.';
         return replyAfterDefer(interaction,
           (action === 'buy' ? 'The purchase' : 'The ship grant') +
-          ' could not be completed. No charge should remain.' + detail,
+          ' could not be completed.' + detail,
         );
       } finally {
         activeShipyardUsers.delete(lockKey);
