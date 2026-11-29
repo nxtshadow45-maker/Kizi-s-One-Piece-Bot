@@ -83,9 +83,13 @@ export default {
         .addChannelTypes(ChannelType.GuildForum)
         .setRequired(true))
       .addStringOption(option => option.setName('crew_name')
-        .setDescription('Crew name used in your Sailing Seas post')
+        .setDescription('Crew name (choose this or marine_squad)')
         .setMaxLength(85)
-        .setRequired(true)))
+        .setRequired(false))
+      .addStringOption(option => option.setName('marine_squad')
+        .setDescription('Marine squad name (choose this or crew_name)')
+        .setMaxLength(85)
+        .setRequired(false)))
     .addSubcommand(subcommand => subcommand
       .setName('fleet')
       .setDescription('See your ships and how fast each one sails'))
@@ -216,9 +220,15 @@ export default {
     const category = interaction.options.getChannel('category');
     const forum = interaction.options.getChannel('forum');
     const crewName = interaction.options.getString('crew_name')?.trim();
-    if (!fromChannel || !toChannel || !boatId || !category || !forum || !crewName) {
-      return replyAfterDefer(interaction, 'Choose a ship, both journey locations, the Sailing Forum and category, and a crew name.');
+    const marineSquadName = interaction.options.getString('marine_squad')?.trim();
+    if (!fromChannel || !toChannel || !boatId || !category || !forum) {
+      return replyAfterDefer(interaction, 'Choose a ship, both journey locations, and the Sailing Forum and category.');
     }
+    if (Boolean(crewName) === Boolean(marineSquadName)) {
+      return replyAfterDefer(interaction, 'Enter either a crew name or a Marine Squad name, but not both.');
+    }
+    const groupType = marineSquadName ? 'Marine Squad' : 'Crew';
+    const groupName = marineSquadName || crewName;
     if (category.type !== ChannelType.GuildCategory || category.guildId !== guildId
       || forum.type !== ChannelType.GuildForum || forum.guildId !== guildId || forum.parentId !== category.id) {
       return replyAfterDefer(interaction, 'Choose a Forum inside the category you selected in this server.');
@@ -249,7 +259,9 @@ export default {
       boatName: boat.name,
       boatClass: boat.shipClass,
       boatQuality: boat.quality,
-      crewName,
+      crewName: groupName,
+      marineSquadName: marineSquadName || null,
+      groupType,
       categoryId: category.id,
       forumId: forum.id,
       status: cfg.manualChannelId ? 'pending' : 'traveling',
@@ -262,9 +274,9 @@ export default {
     };
 
     const sailingPost = await forum.threads.create({
-      name: ('Sailing Seas - ' + crewName).slice(0, 100),
+      name: ('Sailing Seas - ' + groupName).slice(0, 100),
       message: {
-        content: '🏴‍☠️ **Sailing Seas**\n<@' + interaction.user.id + '>’s crew **' + crewName +
+        content: '🏴‍☠️ **Sailing Seas**\n<@' + interaction.user.id + '>’s ' + groupType.toLowerCase() + ' **' + groupName +
           '** is preparing to sail aboard **' + boat.name + '** from **' + canonicalFrom + '** to **' +
           canonicalTo + '**.\n' +
           (cfg.manualChannelId
@@ -316,3 +328,4 @@ export default {
     );
   },
 };
+
