@@ -1,4 +1,5 @@
 import { loadJourneyConfig } from './berryRpg.js';
+import { MAX_TRAVEL_DURATION_MS } from './berryShips.js';
 
 const journeyKey = guildId => 'berry:journeys:' + guildId;
 const sailingPostCleanupKey = guildId => 'berry:sailing-post-cleanup:' + guildId;
@@ -76,7 +77,7 @@ export async function processJourneys(client, guildId, onlyUserId = null) {
         changed = true;
       }
       if (journey.status !== 'traveling') continue;
-      const duration = Math.min(180000, Math.max(15000, Number(journey.durationMs) || Number(journey.durationMinutes || travelConfig.durationMinutes) * 60000));
+      const duration = Math.min(MAX_TRAVEL_DURATION_MS, Math.max(15000, Number(journey.durationMs) || Number(journey.durationMinutes || travelConfig.durationMinutes) * 60000));
       const progress = Math.min(100, Math.floor(((now - journey.startedAt) / duration) * 4) * 25);
       let lastProgress = Number(journey.progress || 0);
 
@@ -114,7 +115,7 @@ export async function processAllJourneys(client) {
 
 export function getJourneyProgress(journey) {
   if (journey.status !== 'traveling') return Number(journey.progress || 0);
-  const duration = Math.min(180000, Math.max(15000, Number(journey.durationMs) || Number(journey.durationMinutes || 3) * 60000));
+  const duration = Math.min(MAX_TRAVEL_DURATION_MS, Math.max(15000, Number(journey.durationMs) || Number(journey.durationMinutes || 3) * 60000));
   return Math.min(100, Math.floor(((Date.now() - journey.startedAt) / duration) * 4) * 25);
 }
 

@@ -20,7 +20,9 @@ export async function adjustBerries(client, guildId, userId, delta) {
   const next = account.wallet + delta;
   if (!Number.isSafeInteger(next) || next < 0) throw new Error('Not enough berries for this purchase.');
   account.wallet = next;
-  await setEconomyData(client, guildId, userId, account);
+  if (!await setEconomyData(client, guildId, userId, account)) {
+    throw new Error('Could not save the Berry balance. No purchase was completed.');
+  }
   return next;
 }
 
