@@ -4,6 +4,7 @@ const boatsKey = (guildId, userId) => 'berry:boats:' + guildId + ':' + userId;
 
 export const CUSTOM_SHIP_PRICE_MIN = 200000000;
 export const CUSTOM_SHIP_PRICE_MAX = 2000000000;
+export const MAX_TRAVEL_DURATION_MS = 240000;
 
 // Class and quality data are the single source for catalog prices and travel performance.
 export const SHIP_CLASSES = {
@@ -68,7 +69,7 @@ export function calculateTravelDuration(baseMinutes, boat) {
   const safeMinutes = Number.isFinite(requestedMinutes) ? requestedMinutes : 3;
   const baseMs = Math.min(180000, Math.max(60000, Math.round(safeMinutes * 60000)));
   const timeMultiplier = getShipTravelTimeMultiplier(boat);
-  return Math.max(15000, Math.min(180000, Math.round(baseMs * timeMultiplier)));
+  return Math.max(15000, Math.min(MAX_TRAVEL_DURATION_MS, Math.round(baseMs * timeMultiplier)));
 }
 
 export function createBoat({ name, shipClass, quality, price = 0 }) {
