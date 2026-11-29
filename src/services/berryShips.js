@@ -7,16 +7,16 @@ export const CUSTOM_SHIP_PRICE_MAX = 2000000000;
 
 // Class and quality data are the single source for catalog prices and travel performance.
 export const SHIP_CLASSES = {
-  caravel: { label: 'Caravel', basePrice: 10000000, travelTimeMultiplier: 1 },
-  brigantine: { label: 'Brigantine', basePrice: 50000000, travelTimeMultiplier: 0.9 },
-  custom: { label: 'Advanced / Custom Ship', basePrice: CUSTOM_SHIP_PRICE_MIN, travelTimeMultiplier: 0.8 },
+  caravel: { label: 'Caravel', basePrice: 10000000, classSpeed: 1, travelTimeMultiplier: 1 },
+  brigantine: { label: 'Brigantine', basePrice: 50000000, classSpeed: 0.9, travelTimeMultiplier: 0.9 },
+  custom: { label: 'Advanced / Custom Ship', basePrice: CUSTOM_SHIP_PRICE_MIN, classSpeed: 0.8, travelTimeMultiplier: 0.8 },
 };
 
 export const SHIP_QUALITIES = {
-  standard: { label: 'Standard', travelTimeMultiplier: 1, priceMultiplier: 1 },
-  fast: { label: 'Fast', travelTimeMultiplier: 0.72, priceMultiplier: 1.5 },
-  damaged: { label: 'Damaged', travelTimeMultiplier: 1.3, priceMultiplier: 0.5 },
-  special: { label: 'Special Vessel', travelTimeMultiplier: 0.5, priceMultiplier: 3 },
+  standard: { label: 'Standard', travelSpeed: 1, travelTimeMultiplier: 1, priceMultiplier: 1 },
+  fast: { label: 'Fast', travelSpeed: 0.75, travelTimeMultiplier: 0.72, priceMultiplier: 1.5 },
+  damaged: { label: 'Damaged', travelSpeed: 1.25, travelTimeMultiplier: 1.3, priceMultiplier: 0.5 },
+  special: { label: 'Special Vessel', travelSpeed: 0.5, travelTimeMultiplier: 0.5, priceMultiplier: 3 },
 };
 
 export async function getBoats(client, guildId, userId) {
