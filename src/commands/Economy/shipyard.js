@@ -62,7 +62,15 @@ function addPurchaseOptions(subcommand, includeRecipient = false) {
     .addStringOption(option => option.setName('quality')
       .setDescription('Choose Standard, Fast, Damaged, or Special Vessel')
       .addChoices(...qualityChoices)
-      .setRequired(true))
+      .setRequired(true));
+
+  if (includeRecipient) {
+    subcommand.addUserOption(option => option.setName('user')
+      .setDescription('Member receiving the staff-granted ship')
+      .setRequired(true));
+  }
+
+  subcommand
     .addStringOption(option => option.setName('name')
       .setDescription('Optional ship name; a unique class-based name is used if blank')
       .setMaxLength(80))
@@ -70,12 +78,6 @@ function addPurchaseOptions(subcommand, includeRecipient = false) {
       .setDescription('Advanced / Custom base price only; ignored for catalog ships')
       .setMinValue(1)
       .setMaxValue(CUSTOM_SHIP_PRICE_MAX));
-
-  if (includeRecipient) {
-    subcommand.addUserOption(option => option.setName('user')
-      .setDescription('Member receiving the staff-granted ship')
-      .setRequired(true));
-  }
 
   return subcommand;
 }
