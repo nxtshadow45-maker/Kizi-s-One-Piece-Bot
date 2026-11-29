@@ -1,5 +1,17 @@
 import { createHash } from 'node:crypto';
 
+const inventoryDropsKey = (guildId, locationId) => 'berry:inventory-drops:' + guildId + ':' + locationId;
+
+export async function getInventoryDrops(client, guildId, locationId) {
+  const drops = await client.db.get(inventoryDropsKey(guildId, locationId), []);
+  return Array.isArray(drops) ? drops : [];
+}
+
+export async function saveInventoryDrops(client, guildId, locationId, drops) {
+  await client.db.set(inventoryDropsKey(guildId, locationId), drops);
+  return drops;
+}
+
 export function inventoryLabel(key, metadata = {}) {
   const savedName = metadata?.[key]?.name;
   if (typeof savedName === 'string' && savedName.trim()) return savedName.trim();
@@ -48,3 +60,4 @@ export function addInventoryCount(account, key, amount, name, extraMetadata = {}
   account.inventory[key] = Number(account.inventory[key] || 0) + amount;
   if (name) account.inventoryMeta[key] = { ...(account.inventoryMeta[key] || {}), ...extraMetadata, name };
 }
+

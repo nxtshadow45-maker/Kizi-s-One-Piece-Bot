@@ -9,6 +9,7 @@ export default {
     .setDescription('Check or manage your Berry balance.')
     .addSubcommand(sub => sub.setName('balance').setDescription('Check your or another member’s Berries.')
       .addUserOption(option => option.setName('user').setDescription('Member to check')))
+    .addSubcommand(sub => sub.setName('leaderboard').setDescription('Show the richest characters in this server.'))
     .addSubcommand(sub => sub.setName('give').setDescription('Give a member Berries (staff only).')
       .addUserOption(option => option.setName('user').setDescription('Member receiving Berries').setRequired(true))
       .addIntegerOption(option => option.setName('amount').setDescription('Whole number of Berries').setMinValue(1).setRequired(true)))
@@ -17,6 +18,38 @@ export default {
 
   async execute(interaction, config, client) {
     const action = interaction.options.getSubcommand();
+    if (action === 'leaderboard') {
+      if (!interaction.inGuild()) {
+        return interaction.reply({ content: 'Use the Berry leaderboard in a server.', ephemeral: true });
+      }
+
+      await interaction.deferReply();
+      const members = await interaction.guild.members.fetch();
+      const players = [...members.values()].filter(member => !member.user.bot);
+      const ranked = [];
+      for (let start = 0; start < players.length; start += 40) {
+        const batch = players.slice(start, start + 40);
+        const accounts = await Promise.all(batch.map(async member => ({
+          member,
+          account: await getEconomyData(client, interaction.guildId, member.id),
+        })));
+        ranked.push(...accounts.map(({ member, account }) => ({
+          member,
+          total: (Number(account.wallet) || 0) + (Number(account.bank) || 0),
+        })));
+      }
+
+      ranked.sort((a, b) => b.total - a.total || a.member.displayName.localeCompare(b.member.displayName));
+      const leaders = ranked.slice(0, 10);
+      const lines = leaders.map((entry, index) =>
+        '**' + (index + 1) + '.** ' + entry.member.displayName + ' — **' + formatCurrency(entry.total) + '**',
+      );
+      return interaction.editReply({
+        content: '🏆 **Wealthiest Characters**\n' + (lines.join('\n') || 'No characters to rank yet.'),
+        allowedMentions: { parse: [] },
+      });
+    }
+
     if (action === 'balance') {
       const user = interaction.options.getUser('user') || interaction.user;
       const account = await getEconomyData(client, interaction.guildId, user.id);
@@ -45,3 +78,4 @@ export default {
     return interaction.reply({ content: '<:Berry:1573798988988031087> Gave **' + formatCurrency(amount) + '** to ' + user.toString() + '. Their new balance is **' + formatCurrency(balance) + '**.', ephemeral: true });
   }
 };
+
