@@ -208,37 +208,40 @@ export default {
         .setDescription('Pick the Forum post to remove')
         .addChannelTypes(ChannelType.PublicThread)
         .setRequired(true)))
-    .addSubcommand(subcommand => subcommand.setName('table-list')
-      .setDescription('Show the items in the Common, Rare, and Epic guided tables'))
-    .addSubcommand(subcommand => subcommand.setName('table-add')
-      .setDescription('Add an item to a guided rarity table')
-      .addStringOption(option => option.setName('rarity')
-        .setDescription('Choose the table to add to')
-        .addChoices(...rarityChoices)
-        .setRequired(true))
-      .addStringOption(option => option.setName('item')
-        .setDescription('Item name')
-        .setMaxLength(80)
-        .setRequired(true))
-      .addStringOption(option => option.setName('kind')
-        .setDescription('Choose the item type (defaults to Other item)')
-        .addChoices(...itemKinds)))
-    .addSubcommand(subcommand => subcommand.setName('table-remove')
-      .setDescription('Remove an item from a guided rarity table')
-      .addStringOption(option => option.setName('rarity')
-        .setDescription('Choose the table to remove from')
-        .addChoices(...rarityChoices)
-        .setRequired(true))
-      .addStringOption(option => option.setName('item')
-        .setDescription('Enter the exact item name')
-        .setMaxLength(80)
-        .setRequired(true))),
+    .addSubcommandGroup(group => group.setName('table')
+      .setDescription('Manage the guided loot tables')
+      .addSubcommand(subcommand => subcommand.setName('list')
+        .setDescription('Show the Common, Rare, and Epic guided tables'))
+      .addSubcommand(subcommand => subcommand.setName('add')
+        .setDescription('Add an item to a guided rarity table')
+        .addStringOption(option => option.setName('rarity')
+          .setDescription('Choose the table to add to')
+          .addChoices(...rarityChoices)
+          .setRequired(true))
+        .addStringOption(option => option.setName('item')
+          .setDescription('Item name')
+          .setMaxLength(80)
+          .setRequired(true))
+        .addStringOption(option => option.setName('kind')
+          .setDescription('Choose the item type (defaults to Other item)')
+          .addChoices(...itemKinds)))
+      .addSubcommand(subcommand => subcommand.setName('remove')
+        .setDescription('Remove an item from a guided rarity table')
+        .addStringOption(option => option.setName('rarity')
+          .setDescription('Choose the table to remove from')
+          .addChoices(...rarityChoices)
+          .setRequired(true))
+        .addStringOption(option => option.setName('item')
+          .setDescription('Enter the exact item name')
+          .setMaxLength(80)
+          .setRequired(true)))),
 
   async execute(interaction, config, client) {
     if (!isStaff(interaction)) {
       return interaction.reply({ content: 'This command requires the Admin role.', ephemeral: true });
     }
 
+    const tableAction = interaction.options.getSubcommandGroup(false) === 'table';
     const action = interaction.options.getSubcommand();
     const loot = await loadLoot(client, interaction.guildId);
     loot.posts ||= {};
@@ -250,8 +253,8 @@ export default {
           '🏴‍☠️ **Loot Admin Quick Guide**',
           '',
           '**Easy setup:** run `/lootadmin setup`, choose a Forum post and chest count, then run `/lootadmin add-item` once per item stack.',
-          '**Quick random setup:** fill the Common, Rare, or Epic table with `/lootadmin table-add`, then use `/lootadmin guided-setup`.',
-          '**Review:** `/lootadmin list` shows locations and contents; `/lootadmin table-list` shows guided tables.',
+          '**Quick random setup:** fill the Common, Rare, or Epic table with `/lootadmin table add`, then use `/lootadmin guided-setup`.',
+          '**Review:** `/lootadmin list` shows locations and contents; `/lootadmin table list` shows guided tables.',
           '**Edit later:** use `/lootadmin add-item`, `remove-item`, `set-count`, or `clear-chest`.',
           '**Replace everything at a location:** `/lootadmin replace-list` overwrites all chest contents there.',
           '',
@@ -271,11 +274,11 @@ export default {
       });
     }
 
-    if (action === 'table-list') {
+    if (tableAction && action === 'list') {
       return interaction.reply({ content: '🎲 **Guided Loot Tables**\n' + tableSummary(loot.tables), ephemeral: true });
     }
 
-    if (action === 'table-add' || action === 'table-remove') {
+    if (tableAction && (action === 'add' || action === 'remove')) {
       const rarity = interaction.options.getString('rarity');
       const itemName = cleanName(interaction.options.getString('item'));
       if (!rarity || !itemName) {
@@ -283,7 +286,7 @@ export default {
       }
       const kind = interaction.options.getString('kind') || 'item';
       loot.tables[rarity] ||= [];
-      if (action === 'table-add') {
+      if (action === 'add') {
         if (!loot.tables[rarity].some(entry => entry.name.toLowerCase() === itemName.toLowerCase())) {
           loot.tables[rarity].push({ name: itemName, kind });
         }
@@ -292,8 +295,8 @@ export default {
       }
       await saveConfig(client, 'loot', interaction.guildId, loot);
       return interaction.reply({
-        content: action === 'table-add'
-          ? 'Added **' + itemName + '** to the ' + rarity + ' guided table. Use `/lootadmin table-list` to review it.'
+        content: action === 'add'
+          ? 'Added **' + itemName + '** to the ' + rarity + ' guided table. Use `/lootadmin table list` to review it.'
           : 'Removed **' + itemName + '** from the ' + rarity + ' guided table.',
         ephemeral: true
       });
@@ -334,7 +337,7 @@ export default {
       const rarity = interaction.options.getString('rarity');
       const table = loot.tables[rarity] || [];
       if (!table.length) {
-        return interaction.reply({ content: 'The ' + rarity + ' table is empty. Add items with `/lootadmin table-add`, then try again.', ephemeral: true });
+        return interaction.reply({ content: 'The ' + rarity + ' table is empty. Add items with `/lootadmin table add`, then try again.', ephemeral: true });
       }
       loot.posts[location.id] = {
         name: postName(location),
@@ -419,3 +422,4 @@ export default {
     });
   }
 };
+
