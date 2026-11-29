@@ -1,8 +1,64 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { ChannelType, SlashCommandBuilder } from 'discord.js';
+import { randomUUID } from 'node:crypto';
 import { getEconomyData, setEconomyData, formatCurrency } from '../../utils/economy.js';
-import { inventoryEntries, inventoryToken, findInventoryEntry, removeInventoryCount, addInventoryCount } from '../../services/berryInventory.js';
+import {
+  inventoryEntries,
+  inventoryToken,
+  findInventoryEntry,
+  removeInventoryCount,
+  addInventoryCount,
+  getInventoryDrops,
+  saveInventoryDrops,
+} from '../../services/berryInventory.js';
 import { isStaff } from '../../services/berryRpg.js';
 import { buildInventoryGui } from '../../services/inventoryGui.js';
+
+const DROP_LOCATION_TYPES = [
+  ChannelType.GuildText,
+  ChannelType.GuildAnnouncement,
+  ChannelType.GuildForum,
+  ChannelType.PublicThread,
+  ChannelType.AnnouncementThread,
+];
+const activeDropLocations = new Set();
+
+function validDropLocation(location, guildId) {
+  return Boolean(location?.guildId === guildId && DROP_LOCATION_TYPES.includes(location.type));
+}
+
+function dropToken(id) {
+  return 'drop:' + id;
+}
+
+function findDrop(drops, token) {
+  const id = String(token || '').startsWith('drop:') ? String(token).slice(5) : '';
+  return drops.find(drop => drop.id === id) || null;
+}
+
+function formatDroppedItem(drop) {
+  return '**' + drop.name + '** × ' + drop.quantity;
+}
+
+async function publishDrop(location, message, userId) {
+  const payload = {
+    content: message,
+    allowedMentions: { users: [userId], parse: [] },
+  };
+  if (location.type === ChannelType.GuildForum) {
+    return location.threads.create({
+      name: ('RP item activity ' + Date.now()).slice(0, 100),
+      message: payload,
+      reason: 'Record an item dropped at an RP location',
+    });
+  }
+  return location.send(payload);
+}
+
+function replyInventoryEphemeral(interaction, content) {
+  return interaction.deferred || interaction.replied
+    ? interaction.editReply({ content, allowedMentions: { parse: [] } })
+    : interaction.reply({ content, ephemeral: true });
+}
 
 export default {
   data: new SlashCommandBuilder()
@@ -16,6 +72,14 @@ export default {
     .addSubcommand(sub => sub.setName('equip').setDescription('Take one item out of your inventory and hold it.')
       .addStringOption(option => option.setName('item').setDescription('Item to hold in your character’s hand').setRequired(true).setAutocomplete(true)))
     .addSubcommand(sub => sub.setName('stow').setDescription('Put your held item back into your inventory.'))
+    .addSubcommand(sub => sub.setName('drop').setDescription('Leave items at an RP location for someone to find.')
+      .addChannelOption(option => option.setName('location').setDescription('Server channel or Forum where you leave the item').addChannelTypes(...DROP_LOCATION_TYPES).setRequired(true))
+      .addStringOption(option => option.setName('item').setDescription('Item from your inventory').setRequired(true).setAutocomplete(true))
+      .addIntegerOption(option => option.setName('amount').setDescription('How many to leave (defaults to 1)').setMinValue(1).setMaxValue(99)))
+    .addSubcommand(sub => sub.setName('pickup').setDescription('Pick up an item left at an RP location.')
+      .addChannelOption(option => option.setName('location').setDescription('Server channel or Forum where the item was left').addChannelTypes(...DROP_LOCATION_TYPES).setRequired(true))
+      .addStringOption(option => option.setName('item').setDescription('Item available at this location').setRequired(true).setAutocomplete(true))
+      .addIntegerOption(option => option.setName('amount').setDescription('How many to pick up (defaults to 1)').setMinValue(1).setMaxValue(99))),
     .addSubcommand(sub => sub.setName('give').setDescription('Give an item or Berries to another member.')
       .addUserOption(option => option.setName('user').setDescription('Member receiving the gift').setRequired(true))
       .addStringOption(option => option.setName('item').setDescription('Item to give').setAutocomplete(true))
@@ -23,8 +87,19 @@ export default {
       .addIntegerOption(option => option.setName('berries').setDescription('Berries to give instead of an item').setMinValue(1).setMaxValue(2147483647))),
 
   async autocomplete(interaction, client) {
-    const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
+    const action = interaction.options.getSubcommand();
     const focused = String(interaction.options.getFocused() || '').toLowerCase();
+    if (action === 'pickup') {
+      const location = interaction.options.getChannel('location');
+      if (!validDropLocation(location, interaction.guildId)) return interaction.respond([]);
+      const drops = await getInventoryDrops(client, interaction.guildId, location.id);
+      return interaction.respond(drops
+        .filter(drop => drop.quantity > 0 && drop.name.toLowerCase().includes(focused))
+        .slice(0, 25)
+        .map(drop => ({ name: (drop.name + ' × ' + drop.quantity).slice(0, 100), value: dropToken(drop.id) })));
+    }
+
+    const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     const choices = inventoryEntries(account)
       .filter(item => item.name.toLowerCase().includes(focused))
       .slice(0, 25)
@@ -53,6 +128,95 @@ export default {
     }
 
     const account = await getEconomyData(client, guildId, interaction.user.id);
+    if (action === 'drop' || action === 'pickup') {
+      const location = interaction.options.getChannel('location');
+      if (!validDropLocation(location, guildId)) {
+        return interaction.reply({ content: 'Choose a text channel, announcement channel, Forum, or Forum post in this server.', ephemeral: true });
+      }
+
+      const lockKey = guildId + ':' + location.id;
+      if (activeDropLocations.has(lockKey)) {
+        return interaction.reply({ content: 'Someone is updating the dropped items at this location. Please try again in a moment.', ephemeral: true });
+      }
+      activeDropLocations.add(lockKey);
+      try {
+        await interaction.deferReply({ ephemeral: true });
+        let drops = await getInventoryDrops(client, guildId, location.id);
+        const amount = interaction.options.getInteger('amount') || 1;
+        const selectedToken = interaction.options.getString('item');
+
+        if (action === 'drop') {
+          const item = findInventoryEntry(account, selectedToken);
+          if (!item) return replyInventoryEphemeral(interaction, 'That item is no longer in your inventory. Select it again.');
+          if (amount > item.count) return replyInventoryEphemeral(interaction, 'You only have ' + item.count + ' × ' + item.name + '.');
+
+          const accountBefore = JSON.parse(JSON.stringify(account));
+          const dropsBefore = drops;
+          if (!removeInventoryCount(account, item.key, amount)) {
+            return replyInventoryEphemeral(interaction, 'You do not have that many **' + item.name + '**.');
+          }
+          if (!await setEconomyData(client, guildId, interaction.user.id, account)) {
+            return replyInventoryEphemeral(interaction, 'I could not save your inventory change. Nothing was dropped.');
+          }
+
+          const drop = {
+            id: randomUUID(),
+            key: item.key,
+            name: item.name,
+            metadata: item.metadata || {},
+            quantity: amount,
+            droppedBy: interaction.user.id,
+            createdAt: Date.now(),
+          };
+          try {
+            drops = [...drops, drop];
+            await saveInventoryDrops(client, guildId, location.id, drops);
+            await publishDrop(location,
+              '📦 ' + interaction.user.toString() + ' left ' + formatDroppedItem(drop) + ' here for someone to find.',
+              interaction.user.id,
+            );
+          } catch {
+            await saveInventoryDrops(client, guildId, location.id, dropsBefore).catch(() => {});
+            await setEconomyData(client, guildId, interaction.user.id, accountBefore);
+            return replyInventoryEphemeral(interaction, 'The drop could not be saved or posted. Your inventory was restored if storage allowed it.');
+          }
+          return replyInventoryEphemeral(interaction, 'You left **' + amount + ' × ' + item.name + '** at **' + location.name + '**. Others can use `/inventory pickup` there.');
+        }
+
+        const drop = findDrop(drops, selectedToken);
+        if (!drop || drop.quantity < amount) {
+          return replyInventoryEphemeral(interaction, 'That drop is gone or no longer has that many items. Select an available item again.');
+        }
+
+        const accountBefore = JSON.parse(JSON.stringify(account));
+        const dropsBefore = drops;
+        addInventoryCount(account, drop.key, amount, drop.name, drop.metadata);
+        if (!await setEconomyData(client, guildId, interaction.user.id, account)) {
+          return replyInventoryEphemeral(interaction, 'I could not save your inventory change. The item is still at the location.');
+        }
+
+        drops = drops.map(entry => entry.id === drop.id
+          ? { ...entry, quantity: entry.quantity - amount }
+          : entry).filter(entry => entry.quantity > 0);
+        try {
+          await saveInventoryDrops(client, guildId, location.id, drops);
+        } catch {
+          await setEconomyData(client, guildId, interaction.user.id, accountBefore);
+          await saveInventoryDrops(client, guildId, location.id, dropsBefore).catch(() => {});
+          return replyInventoryEphemeral(interaction, 'The pickup could not be saved. I tried to restore your inventory and leave the item at the location.');
+        }
+        const remaining = drops.find(entry => entry.id === drop.id)?.quantity || 0;
+        await publishDrop(location,
+          '🎒 ' + interaction.user.toString() + ' picked up **' + amount + ' × ' + drop.name + '**.' +
+            (remaining ? ' **' + remaining + '** remain at this location.' : ' There are none left at this location.'),
+          interaction.user.id,
+        ).catch(() => {});
+        return replyInventoryEphemeral(interaction, '🎒 Picked up **' + amount + ' × ' + drop.name + '** from **' + location.name + '**.');
+      } finally {
+        activeDropLocations.delete(lockKey);
+      }
+    }
+
     if (action === 'stow') {
       const heldItem = account.heldItem;
       if (!heldItem?.key || !heldItem?.name) {
@@ -149,3 +313,4 @@ export default {
     return interaction.reply({ content: '🏴‍☠️ Used/removed **' + amount + ' × ' + item.name + '** from your inventory.', ephemeral: true });
   }
 };
+
