@@ -2,6 +2,13 @@ import { SlashCommandBuilder } from 'discord.js';
 import { formatCurrency, getEconomyData } from '../../utils/economy.js';
 import { adjustBerries, isStaff } from '../../services/berryRpg.js';
 import { inventoryEntries } from '../../services/berryInventory.js';
+import {
+  buildLeaderboardPayload,
+  collectBerryLeaderboard,
+  createLeaderboardSession,
+  deleteLeaderboardSession,
+  saveLeaderboardSession,
+} from '../../services/berryLeaderboard.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -24,30 +31,21 @@ export default {
       }
 
       await interaction.deferReply();
-      const members = await interaction.guild.members.fetch();
-      const players = [...members.values()].filter(member => !member.user.bot);
-      const ranked = [];
-      for (let start = 0; start < players.length; start += 40) {
-        const batch = players.slice(start, start + 40);
-        const accounts = await Promise.all(batch.map(async member => ({
-          member,
-          account: await getEconomyData(client, interaction.guildId, member.id),
-        })));
-        ranked.push(...accounts.map(({ member, account }) => ({
-          member,
-          total: (Number(account.wallet) || 0) + (Number(account.bank) || 0),
-        })));
+      let session = null;
+      try {
+        const snapshot = await collectBerryLeaderboard(client, interaction.guild);
+        session = createLeaderboardSession(snapshot, interaction.guildId);
+        await saveLeaderboardSession(client, session);
+        return await interaction.editReply(buildLeaderboardPayload(session));
+      } catch (error) {
+        if (session) await deleteLeaderboardSession(client, session.id);
+        return interaction.editReply({
+          content: 'I could not load the Berry leaderboard right now. Please try again in a moment.',
+          embeds: [],
+          components: [],
+          allowedMentions: { parse: [] },
+        });
       }
-
-      ranked.sort((a, b) => b.total - a.total || a.member.displayName.localeCompare(b.member.displayName));
-      const leaders = ranked.slice(0, 10);
-      const lines = leaders.map((entry, index) =>
-        '**' + (index + 1) + '.** ' + entry.member.displayName + ' — **' + formatCurrency(entry.total) + '**',
-      );
-      return interaction.editReply({
-        content: '🏆 **Wealthiest Characters**\n' + (lines.join('\n') || 'No characters to rank yet.'),
-        allowedMentions: { parse: [] },
-      });
     }
 
     if (action === 'balance') {

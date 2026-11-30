@@ -518,6 +518,36 @@ class PostgreSQLDatabase {
         }
     }
 
+    async getEconomyLeaderboard(guildId) {
+        if (!this.isAvailable()) {
+            return [];
+        }
+
+        try {
+            const result = await this.pool.query(
+                `SELECT user_id, balance, bank, data FROM ${pgConfig.tables.economy} WHERE guild_id = $1`,
+                [guildId],
+            );
+
+            return result.rows.map((row) => {
+                const hasStoredData = row.data && typeof row.data === 'object' && Object.keys(row.data).length > 0;
+                const walletValue = hasStoredData ? row.data.wallet : row.balance;
+                const bankValue = hasStoredData ? row.data.bank : row.bank;
+                const wallet = Number(walletValue ?? 0);
+                const bankBalance = Number(bankValue ?? 0);
+
+                return {
+                    userId: String(row.user_id),
+                    wallet: Number.isFinite(wallet) && wallet > 0 ? Math.floor(wallet) : 0,
+                    bank: Number.isFinite(bankBalance) && bankBalance > 0 ? Math.floor(bankBalance) : 0,
+                };
+            });
+        } catch (error) {
+            logger.error('Error loading Berry leaderboard balances:', error);
+            throw error;
+        }
+    }
+
     async list(prefix) {
         try {
             if (!this.isAvailable()) {
