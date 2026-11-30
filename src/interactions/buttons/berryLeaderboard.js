@@ -22,16 +22,17 @@ export default {
       });
     }
 
+    await interaction.deferUpdate();
     const session = await loadLeaderboardSession(client, sessionId);
     if (!session || session.guildId !== interaction.guildId) {
-      return interaction.reply({
+      return interaction.followUp({
         content: 'This leaderboard has expired. Run /berry leaderboard to open a fresh one.',
         flags: MessageFlags.Ephemeral,
       });
     }
 
     if (action === 'myrank') {
-      return interaction.reply({
+      return interaction.followUp({
         embeds: [buildMyRankEmbed(session, interaction.user)],
         flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] },
@@ -40,7 +41,7 @@ export default {
 
     const lockKey = session.id;
     if (activeSessions.has(lockKey)) {
-      return interaction.reply({
+      return interaction.followUp({
         content: 'This leaderboard is updating. Please try again in a moment.',
         flags: MessageFlags.Ephemeral,
       });
@@ -48,7 +49,6 @@ export default {
     activeSessions.add(lockKey);
 
     try {
-      await interaction.deferUpdate();
       const pages = Math.max(1, Math.ceil(session.rows.length / 10));
 
       if (action === 'refresh') {
