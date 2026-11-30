@@ -108,7 +108,7 @@ function footerText(session) {
     + ' • Wallet + bank • Updated <t:' + Math.floor(session.refreshedAt / 1000) + ':R>';
 }
 
-function podiumEmbed(row, rank, medal, color) {
+function podiumEmbed(session, row, rank, medal, color) {
   const embed = new EmbedBuilder()
     .setColor(color)
     .setAuthor({
@@ -116,7 +116,7 @@ function podiumEmbed(row, rank, medal, color) {
       ...(row.avatarUrl ? { iconURL: row.avatarUrl } : {}),
     })
     .setDescription(amountText(row.total))
-    .setFooter({ text: rank === 1 ? 'Top wealth • wallet + bank' : 'Berry Wealth Leaderboard' });
+    .setFooter({ text: footerText(session) });
 
   if (row.avatarUrl) {
     if (rank === 1) embed.setImage(row.avatarUrl);
@@ -166,9 +166,9 @@ export function buildLeaderboardPayload(session) {
   const embeds = [];
 
   if (session.page === 0 && session.rows[0]) {
-    embeds.push(podiumEmbed(session.rows[0], 1, '🥇', 0xF1C40F));
-    if (session.rows[1]) embeds.push(podiumEmbed(session.rows[1], 2, '🥈', 0xBFC7D5));
-    if (session.rows[2]) embeds.push(podiumEmbed(session.rows[2], 3, '🥉', 0xCD7F32));
+    embeds.push(podiumEmbed(session, session.rows[0], 1, '🥇', 0xF1C40F));
+    if (session.rows[1]) embeds.push(podiumEmbed(session, session.rows[1], 2, '🥈', 0xBFC7D5));
+    if (session.rows[2]) embeds.push(podiumEmbed(session, session.rows[2], 3, '🥉', 0xCD7F32));
   }
 
   const firstRank = session.page === 0 ? 4 : session.page * PAGE_SIZE + 1;
