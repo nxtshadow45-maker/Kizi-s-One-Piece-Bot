@@ -81,7 +81,7 @@ export function createLeaderboardSession(snapshot, guildId) {
 
 export async function saveLeaderboardSession(client, session) {
   session.expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
-  await client.db.set(sessionKey(session.id), session, SESSION_TTL_SECONDS);
+  if (!await client.db.set(sessionKey(session.id), session, SESSION_TTL_SECONDS)) {\n    throw new Error('Could not save leaderboard session.');\n  }
 }
 
 export async function loadLeaderboardSession(client, id) {
