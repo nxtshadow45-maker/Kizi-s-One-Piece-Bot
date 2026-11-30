@@ -113,7 +113,7 @@ function podiumEmbed(row, rank, medal, color) {
       name: medal + '  #' + rank + '  ' + row.displayName,
       ...(row.avatarUrl ? { iconURL: row.avatarUrl } : {}),
     })
-    .setDescription('**' + amountText(row.total) + '**')
+    .setDescription(amountText(row.total))
     .setFooter({ text: rank === 1 ? 'Top wealth • wallet + bank' : 'Berry Wealth Leaderboard' });
 
   if (row.avatarUrl) {
@@ -135,16 +135,24 @@ function statisticsFields(rows) {
   ];
 }
 
-function rankListEmbed(session, pageRows) {
-  const lines = pageRows.map((row, index) => {
-    const rank = session.page === 0 ? index + 4 : session.page * PAGE_SIZE + index + 1;
-    return '**#' + rank + ' · ' + row.displayName + '**\n' + amountText(row.total);
-  });
-  const description = lines.length ? lines.join('\n\n') : 'No saved Berry balances are available yet.';
+function rankCardEmbed(session, row, rank) {
+  const embed = new EmbedBuilder()
+    .setColor(0x2B2D31)
+    .setAuthor({
+      name: '#' + rank + '  ' + row.displayName,
+      ...(row.avatarUrl ? { iconURL: row.avatarUrl } : {}),
+    })
+    .setDescription(amountText(row.total))
+    .setFooter({ text: footerText(session) });
+  if (row.avatarUrl) embed.setThumbnail(row.avatarUrl);
+  return embed;
+}
+
+function emptyLeaderboardEmbed(session) {
   return new EmbedBuilder()
     .setColor(0x2B2D31)
     .setTitle('🏆 Berry Wealth Leaderboard')
-    .setDescription(description)
+    .setDescription('No saved Berry balances are available yet.')
     .addFields(statisticsFields(session.rows))
     .setFooter({ text: footerText(session) });
 }
@@ -160,7 +168,16 @@ export function buildLeaderboardPayload(session) {
     if (session.rows[1]) embeds.push(podiumEmbed(session.rows[1], 2, '🥈', 0xBFC7D5));
     if (session.rows[2]) embeds.push(podiumEmbed(session.rows[2], 3, '🥉', 0xCD7F32));
   }
-  embeds.push(rankListEmbed(session, pageRows));
+
+  const firstRank = session.page === 0 ? 4 : session.page * PAGE_SIZE + 1;
+  for (const [index, row] of pageRows.entries()) {
+    embeds.push(rankCardEmbed(session, row, firstRank + index));
+  }
+  if (embeds.length === 0) {
+    embeds.push(emptyLeaderboardEmbed(session));
+  } else {
+    embeds[embeds.length - 1].addFields(statisticsFields(session.rows));
+  }
 
   const pages = totalPages(session);
   const button = (action, label, emoji, disabled = false) => new ButtonBuilder()
