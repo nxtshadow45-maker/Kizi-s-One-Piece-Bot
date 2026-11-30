@@ -2,6 +2,7 @@ import { pgDb } from '../postgresDatabase.js';
 import { MemoryStorage } from '../memoryStorage.js';
 import { logger } from '../logger.js';
 import { validateGuildConfigOrThrow } from '../schemas.js';
+import { getEconomyPrefix } from './keys.js';
 
 class DatabaseWrapper {
     constructor() {
@@ -126,6 +127,34 @@ class DatabaseWrapper {
         const newValue = current - amount;
         await this.db.set(key, newValue);
         return newValue;
+    }
+
+    async getEconomyLeaderboard(guildId) {
+        if (!this.db) {
+            return [];
+        }
+
+        if (!this.useFallback && typeof this.db.getEconomyLeaderboard === 'function') {
+            return this.db.getEconomyLeaderboard(guildId);
+        }
+
+        const prefix = getEconomyPrefix(guildId);
+        const keys = await this.db.list(prefix);
+        const entries = await Promise.all(keys.map(async (key) => {
+            const userId = key.slice(prefix.length);
+            if (!userId) return null;
+
+            const account = await this.db.get(key, {});
+            const wallet = Number(account?.wallet ?? 0);
+            const bank = Number(account?.bank ?? 0);
+            return {
+                userId,
+                wallet: Number.isFinite(wallet) && wallet > 0 ? Math.floor(wallet) : 0,
+                bank: Number.isFinite(bank) && bank > 0 ? Math.floor(bank) : 0,
+            };
+        }));
+
+        return entries.filter(Boolean);
     }
 
     isDegraded() {
