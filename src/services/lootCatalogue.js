@@ -1,4 +1,3 @@
-// Maintained from the supplied loot catalogue. Prices and classifications are kept verbatim.
 export const LOOT_CATALOGUE = Object.freeze([
   {
     "id": "catalog:common:1",
