@@ -47,7 +47,7 @@ function pick(pool, random) {
   return pool[Math.floor(normalizedRandom(random) * pool.length)];
 }
 
-function rollWeaponGrade(random) {
+export function rollWeaponGrade(random) {
   const roll = normalizedRandom(random) * 100;
   let cumulative = 0;
   for (const [grade, chance] of Object.entries(WEAPON_GRADE_CHANCES)) {
@@ -107,7 +107,7 @@ function rollWeaponReward(items, random) {
   return weapon;
 }
 
-function rollDevilFruit(random) {
+export function rollDevilFruit(random) {
   const roll = normalizedRandom(random) * 100;
   let cumulative = 0;
   for (const [fruitClass, chance] of Object.entries(DEVIL_FRUIT_DROP_CHANCES)) {
