@@ -2673,6 +2673,7 @@ const suppliedRarityWeights = Object.freeze({
 });
 
 export const CHEST_DROP_CHANCES = suppliedRarityWeights;
+export const FLEXIBLE_RARITY_WEIGHTS = suppliedRarityWeights;
 
 export const CHEST_PROFILES = Object.freeze({
   common: Object.freeze({ label: 'Common', minItems: 2, maxItems: 6, color: 0x95A5A6, flexibleWeights: suppliedRarityWeights }),
