@@ -2649,17 +2649,6 @@ export const LOOT_CATALOGUE = Object.freeze([
     "kind": "devil_fruit",
     "fruitClass": "God Fruit",
     "staffApprovalRequired": true
-  },
-  {
-    "id": "fruit:god_fruit:242",
-    "name": "Eneru Eneru no Mi",
-    "category": "Custom Devil Fruit",
-    "rarity": "devil_fruit",
-    "value": null,
-    "valueText": "1,000,000,000 Beli\\",
-    "kind": "devil_fruit",
-    "fruitClass": "God Fruit",
-    "staffApprovalRequired": false
   }
 ].map(Object.freeze));
 
