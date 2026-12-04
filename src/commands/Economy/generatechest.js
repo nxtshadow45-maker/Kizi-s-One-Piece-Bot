@@ -1,6 +1,6 @@
 import { ChannelType, EmbedBuilder, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { randomUUID } from 'node:crypto';
-import { isStaff, loadLoot } from '../../services/berryRpg.js';
+import { isStaff } from '../../services/berryRpg.js';
 import { isForumPost, saveLootPostConfig } from '../../services/berryLootPosts.js';
 import { formatBeli, generateTreasureChest } from '../../services/chestGenerator.js';
 import { CHEST_PROFILES } from '../../services/lootCatalogue.js';
