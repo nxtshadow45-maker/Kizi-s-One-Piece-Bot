@@ -59,7 +59,15 @@ export default {
         }
         account.wallet = nextBalance;
       } else {
-        addInventoryCount(account, inventoryKeyFor(item), 1, item.name, { kind: item.kind, source: 'loot' });
+        addInventoryCount(account, inventoryKeyFor(item), 1, item.name, {
+          kind: item.kind,
+          source: 'loot',
+          category: item.category || 'Treasure',
+          rarity: item.rarity || 'unknown',
+          worth: Number.isSafeInteger(item.value) ? item.value : null,
+          valueText: item.valueText || null,
+          staffApprovalRequired: item.staffApprovalRequired === true,
+        });
       }
 
       if (!(await setEconomyData(client, interaction.guildId, interaction.user.id, account))) {
