@@ -53,6 +53,34 @@ async function deleteGeneratedChestMessages(thread, chestEntries, botId) {
   };
 }
 
+async function fetchForumThreads(forum) {
+  const threads = new Map();
+  let archivedScanFailed = false;
+
+  const active = await forum.threads.fetchActive().catch(() => null);
+  for (const thread of active?.threads?.values?.() || []) threads.set(thread.id, thread);
+
+  let before;
+  for (let pageCount = 0; pageCount < 100; pageCount += 1) {
+    const page = await forum.threads.fetchArchived({
+      type: 'public',
+      limit: 100,
+      ...(before ? { before } : {}),
+    }).catch(() => null);
+    if (!page) {
+      archivedScanFailed = true;
+      break;
+    }
+    for (const thread of page.threads.values()) threads.set(thread.id, thread);
+    const oldest = page.threads.last();
+    if (!page.hasMore || !oldest || oldest.id === before) break;
+    before = oldest;
+    if (pageCount === 99) archivedScanFailed = true;
+  }
+
+  return { threads, archivedScanFailed };
+}
+
 export default {
   data: new SlashCommandBuilder()
     .setName('clearchests')
@@ -95,18 +123,35 @@ export default {
     }
 
     const loot = await loadLoot(client, interaction.guildId);
-    const allPosts = Object.entries(loot.posts || {});
-    const targets = isForumChannel
-      ? allPosts.filter(([, post]) => post?.parentId === location.id)
-      : [[location.id, loot.posts?.[location.id] || {
+    const targetMap = new Map();
+    let archivedScanFailed = false;
+    if (isForumChannel) {
+      for (const [threadId, post] of Object.entries(loot.posts || {})) {
+        if (post?.parentId === location.id) targetMap.set(threadId, post);
+      }
+      const discovered = await fetchForumThreads(location);
+      archivedScanFailed = discovered.archivedScanFailed;
+      for (const [threadId, thread] of discovered.threads) {
+        if (!targetMap.has(threadId)) {
+          targetMap.set(threadId, {
+            name: thread.name,
+            parentId: location.id,
+            chests: [],
+          });
+        }
+      }
+    } else {
+      targetMap.set(location.id, loot.posts?.[location.id] || {
         name: location.name,
         parentId: location.parentId,
         chests: [],
-      }]];
+      });
+    }
+    const targets = [...targetMap.entries()];
 
     if (!targets.length) {
       return InteractionHelper.safeEditReply(interaction, {
-        content: 'No chest records are saved in that Forum yet.',
+        content: 'No Forum posts were found to scan.',
       });
     }
 
@@ -149,7 +194,8 @@ export default {
     const message = 'Cleared ' + removedChestCount + ' generated chest record(s) and deleted ' +
       deletedMessages + ' chest message(s).' +
       (failedMessageDeletes ? ' ' + failedMessageDeletes + ' message(s) could not be deleted; the loot records are still cleared.' : '') +
-      (scanLimitReached ? ' A post had more than 10,000 messages, so older messages were not scanned.' : '');
+      (scanLimitReached ? ' A post had more than 10,000 messages, so older messages were not scanned.' : '') +
+      (archivedScanFailed ? ' Some archived Forum posts could not be scanned; check the bot’s Read Message History permission.' : '');
     return InteractionHelper.safeEditReply(interaction, { content: message });
   },
 };
