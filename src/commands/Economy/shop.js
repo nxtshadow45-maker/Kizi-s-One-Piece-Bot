@@ -132,7 +132,7 @@ export default {
       const inventoryKey = 'shop_' + shopKey + '_' + slug(item.name).replaceAll(' ', '_');
       account.inventory[inventoryKey] = (account.inventory[inventoryKey] || 0) + amount;
       account.inventoryMeta ||= {};
-      account.inventoryMeta[inventoryKey] = { name: item.name, source: 'shop' };
+      account.inventoryMeta[inventoryKey] = { name: item.name, source: 'shop', worth: item.price, kind: 'item' };
       await setEconomyData(client, interaction.guildId, interaction.user.id, account);
       return interaction.reply({ content: '✅ You bought **' + amount + ' × ' + item.name + '** for **' + formatCurrency(item.price * amount) + '**. Remaining balance: **' + formatCurrency(balance) + '**.', ephemeral: true });
     } catch (error) {
