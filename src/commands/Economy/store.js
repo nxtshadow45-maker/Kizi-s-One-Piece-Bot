@@ -72,27 +72,27 @@ export default {
   },
 
   async execute(interaction, _config, client) {
+    await interaction.deferReply({ ephemeral: true });
     const action = interaction.options.getString('action');
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     const chest = findOwnedChest(account, interaction.options.getString('chest'));
-    if (!chest) return interaction.reply({ content: 'Choose a storage chest that you own.', ephemeral: true });
+    if (!chest) return interaction.editReply({ content: 'Choose a storage chest that you own.' });
 
     if (action === 'view') {
       const entries = normalizeChestContents(chest);
       const lines = entries.length
         ? entries.map(entry => '• **' + entry.name + '** × ' + entry.quantity + (Number.isSafeInteger(entry.metadata?.worth) ? ' — ' + entry.metadata.worth.toLocaleString() + ' Beli each' : ' — value not listed'))
         : ['Empty'];
-      return interaction.reply({
+      return interaction.editReply({
         content: '📦 **' + chest.name + '** — ' + storageContentsCount(chest) + '/5 items\n' + lines.join('\n'),
-        ephemeral: true,
-      });
+        });
     }
 
     if (chest.status !== 'inventory') {
-      return interaction.reply({ content: 'Store or retrieve items only while the chest is in your inventory. Use /storechest first if it is placed in a Forum post.', ephemeral: true });
+      return interaction.editReply({ content: 'Store or retrieve items only while the chest is in your inventory. Use /storechest first if it is placed in a Forum post.' });
     }
     const token = interaction.options.getString('item');
-    if (!token) return interaction.reply({ content: 'Choose an item for this action.', ephemeral: true });
+    if (!token) return interaction.editReply({ content: 'Choose an item for this action.' });
     const amount = interaction.options.getInteger('amount') || 1;
     const originalAccount = structuredClone(account);
     let itemName = '';
@@ -100,15 +100,15 @@ export default {
     if (action === 'deposit') {
       const entry = findInventoryEntry(account, token);
       if (!entry || entry.metadata.kind === 'chest') {
-        return interaction.reply({ content: 'Choose a regular item from your inventory. Storage chests cannot be stored inside another chest.', ephemeral: true });
+        return interaction.editReply({ content: 'Choose a regular item from your inventory. Storage chests cannot be stored inside another chest.' });
       }
-      if (amount > entry.count) return interaction.reply({ content: 'You only have ' + entry.count + ' × ' + entry.name + '.', ephemeral: true });
+      if (amount > entry.count) return interaction.editReply({ content: 'You only have ' + entry.count + ' × ' + entry.name + '.' });
       itemName = entry.name;
       if (storageContentsCount(chest) + amount > 5) {
-        return interaction.reply({ content: 'That chest holds 5 items total. It currently contains ' + storageContentsCount(chest) + '.', ephemeral: true });
+        return interaction.editReply({ content: 'That chest holds 5 items total. It currently contains ' + storageContentsCount(chest) + '.' });
       }
       if (!removeInventoryCount(account, entry.key, amount)) {
-        return interaction.reply({ content: 'That amount is no longer available in your inventory.', ephemeral: true });
+        return interaction.editReply({ content: 'That amount is no longer available in your inventory.' });
       }
       const stored = normalizeChestContents(chest).find(item => item.key === entry.key);
       if (stored) stored.quantity += amount;
@@ -121,26 +121,25 @@ export default {
     } else if (action === 'withdraw') {
       const stored = findStored(chest, token);
       if (!stored || stored.quantity < amount) {
-        return interaction.reply({ content: 'That item is no longer stored in this chest.', ephemeral: true });
+        return interaction.editReply({ content: 'That item is no longer stored in this chest.' });
       }
       itemName = stored.name;
       addInventoryCount(account, stored.key, amount, stored.name, stored.metadata);
       stored.quantity -= amount;
       if (stored.quantity <= 0) chest.contents = chest.contents.filter(entry => entry.key !== stored.key);
     } else {
-      return interaction.reply({ content: 'Choose Store, Take an item out, or View chest contents.', ephemeral: true });
+      return interaction.editReply({ content: 'Choose Store, Take an item out, or View chest contents.' });
     }
 
     if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
       await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
-      return interaction.reply({ content: 'I could not save the chest change. Your items were restored where storage allowed it.', ephemeral: true });
+      return interaction.editReply({ content: 'I could not save the chest change. Your items were restored where storage allowed it.' });
     }
 
-    return interaction.reply({
+    return interaction.editReply({
       content: action === 'deposit'
         ? '📦 Stored **' + amount + ' × ' + itemName + '** in **' + chest.name + '**. Capacity: ' + storageContentsCount(chest) + '/5.'
         : '🎒 Took **' + amount + ' × ' + itemName + '** out of **' + chest.name + '**.',
-      ephemeral: true,
     });
   },
 };
