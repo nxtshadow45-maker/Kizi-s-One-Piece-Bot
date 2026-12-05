@@ -30,7 +30,7 @@ export default {
   async execute(interaction, _config, client) {
     const location = interaction.options.getChannel('location');
     if (!location || location.guildId !== interaction.guildId || !await isForumPost(location)) {
-      return interaction.editReply({ content: 'Choose the Forum post containing your chest.' });
+      return interaction.reply({ content: 'Choose the Forum post containing your chest.', ephemeral: true });
     }
 
     await interaction.deferReply({ ephemeral: true });
