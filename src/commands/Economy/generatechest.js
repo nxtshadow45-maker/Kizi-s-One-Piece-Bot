@@ -65,7 +65,7 @@ function buildChestEmbed(chest, interaction) {
   return embed;
 }
 
-function makeStoredChest(chest) {
+function makeStoredChest(chest, messageId = null) {
   const items = chest.items.map(item => ({ ...item, quantity: 1 }));
   if (chest.devilFruit) {
     items.push({
@@ -81,6 +81,8 @@ function makeStoredChest(chest) {
     id: 'generated-chest:' + randomUUID(),
     name: chest.label + ' Treasure Chest',
     rarity: chest.rarity,
+    source: 'generatechest',
+    messageId,
     items,
     createdAt: Date.now(),
   };
@@ -164,8 +166,6 @@ export default {
     try {
       const chest = generateTreasureChest({ rarity });
       const embed = buildChestEmbed(chest, interaction);
-      const storedChest = makeStoredChest(chest);
-
       if (createNewPost) {
         createdThread = await forum.threads.create({
           name: chest.label + ' Treasure Chest',
@@ -183,6 +183,11 @@ export default {
       }
 
       const thread = createdThread || destinationPost;
+      const starterMessage = createdThread && !createdThread.lastMessageId
+        ? await createdThread.fetchStarterMessage().catch(() => null)
+        : null;
+      const chestMessageId = postedMessage?.id || createdThread?.lastMessageId || starterMessage?.id || null;
+      const storedChest = makeStoredChest(chest, chestMessageId);
       const loot = await client.db.get('berry:loot:' + interaction.guildId, { posts: {} });
       loot.posts ||= {};
       const previousPost = loot.posts[thread.id] || {};
