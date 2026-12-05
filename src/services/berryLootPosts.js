@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ActionRowBuilder, ChannelType, escapeMarkdown, StringSelectMenuBuilder } from 'discord.js';
 import { loadLoot } from './berryRpg.js';
 
@@ -5,6 +6,10 @@ export async function isForumPost(channel) {
   if (!channel?.isThread?.() || !channel.parentId) return false;
   const parent = channel.parent || await channel.guild?.channels?.fetch(channel.parentId).catch(() => null);
   return parent?.type === ChannelType.GuildForum;
+}
+
+export function lootOptionToken(chestId, itemId) {
+  return createHash('sha256').update(String(chestId) + '~' + String(itemId)).digest('base64url').slice(0, 20);
 }
 
 export function availableLoot(post) {
@@ -61,7 +66,7 @@ export function buildLootPanel(threadId, post) {
   const options = available.slice(0, 25).map(({ chest, chestIndex, item }) => ({
     label: (item.name + (item.kind === 'berry' ? ' — Berries' : ' × ' + item.quantity)).slice(0, 100),
     description: ('Chest ' + (chestIndex + 1) + ' • ' + item.quantity + (item.kind === 'berry' ? ' Berries' : ' available')).slice(0, 100),
-    value: chest.id + '~' + item.id
+    value: lootOptionToken(chest.id, item.id)
   }));
   const menu = new StringSelectMenuBuilder()
     .setCustomId('loot_take:' + threadId)
