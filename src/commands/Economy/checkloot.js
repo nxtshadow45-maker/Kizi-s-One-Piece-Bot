@@ -14,9 +14,9 @@ function postLink(guildId, threadId) {
   return 'https://discord.com/channels/' + guildId + '/' + threadId;
 }
 
-function buildForumPostList(guildId, forum, entries) {
-  const listed = entries.slice(0, 15).map(([threadId, post]) =>
-    '• **[' + (post.name || 'Forum post') + '](' + postLink(guildId, threadId) + ')** — ' +
+function buildForumPostList(guildId, entries) {
+  const listed = entries.slice(0, 8).map(([threadId, post]) =>
+    '• **[' + (post.name || 'Forum post').slice(0, 60) + '](' + postLink(guildId, threadId) + ')** — ' +
       post.chests.length + ' chest(s)',
   );
   if (entries.length > listed.length) {
@@ -65,7 +65,7 @@ export default {
       if (matches.length > 1) {
         return interaction.reply({
           content: '**Chest posts in ' + location.name + ':**\n' +
-            buildForumPostList(interaction.guildId, location, matches),
+            buildForumPostList(interaction.guildId, matches),
           allowedMentions: { parse: [] },
         });
       }
@@ -100,7 +100,7 @@ export default {
       if (siblings.length > 0) {
         return interaction.reply({
           content: 'No chest is saved to **' + location.name + '**. These posts in the same Forum have chests:\n' +
-            buildForumPostList(interaction.guildId, location.parent, siblings),
+            buildForumPostList(interaction.guildId, siblings),
           allowedMentions: { parse: [] },
         });
       }
