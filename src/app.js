@@ -89,8 +89,13 @@ class TitanBot extends Client {
       startupLog('Logging into Discord...');
       await this.login(this.config.bot.token);
       startupLog('Discord login successful');
+
+      if (!this.isReady()) {
+        startupLog('Waiting for guild list before registering server-specific overflow commands...');
+        await new Promise(resolve => this.once('ready', resolve));
+      }
       
-      startupLog('Registering slash commands globally...');
+      startupLog('Registering slash commands globally and per server when needed...');
       await this.registerCommands();
       startupLog('Slash commands registration complete');
       
