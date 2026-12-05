@@ -91,20 +91,15 @@ function makeStoredChest(chest, messageId = null) {
 export default {
   data: new SlashCommandBuilder()
     .setName('generatechest')
-    .setDescription('Generate a weighted treasure chest and post it in a Forum.')
+    .setDescription('Generate a weighted treasure chest in a Forum post.')
     .addStringOption(option => option.setName('rarity')
       .setDescription('Choose the chest rarity')
       .addChoices(...rarityChoices)
       .setRequired(true))
-    .addChannelOption(option => option.setName('forum')
-      .setDescription('Forum where the generated chest should be posted')
-      .addChannelTypes(ChannelType.GuildForum)
-      .setRequired(true))
     .addChannelOption(option => option.setName('post')
-      .setDescription('Existing post in the selected Forum (leave blank to create a new post)')
-      .addChannelTypes(ChannelType.PublicThread))
-    .addBooleanOption(option => option.setName('new_post')
-      .setDescription('Create a new Forum post instead of using an existing post')),
+      .setDescription('Forum post where the generated chest should be placed')
+      .addChannelTypes(ChannelType.PublicThread)
+      .setRequired(true)),
 
   async execute(interaction, _config, client) {
     if (!interaction.inGuild()) {
@@ -124,36 +119,18 @@ export default {
     }
 
     const rarity = interaction.options.getString('rarity');
-    const forum = interaction.options.getChannel('forum');
     const destinationPost = interaction.options.getChannel('post');
-    const createNewPost = interaction.options.getBoolean('new_post') || false;
 
-    if (!forum || forum.type !== ChannelType.GuildForum || forum.guildId !== interaction.guildId) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'Choose a Forum in this server.',
-      });
-    }
-    if (createNewPost && destinationPost) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'Choose either an existing post or create a new post, not both.',
-      });
-    }
-    if (!createNewPost && !destinationPost) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'Select an existing Forum post, or set new_post to true.',
-      });
-    }
-    if (destinationPost && (
-      destinationPost.guildId !== interaction.guildId
-      || destinationPost.parentId !== forum.id
+    if (!destinationPost
+      || destinationPost.guildId !== interaction.guildId
       || !await isForumPost(destinationPost)
-    )) {
+    ) {
       return InteractionHelper.safeEditReply(interaction, {
-        content: 'Choose an existing Forum post inside the Forum selected above.',
+        content: 'Choose a Forum post in this server. Regular channels and non-Forum threads are not supported.',
       });
     }
 
-    const destinationKey = interaction.guildId + ':' + forum.id + ':' + (destinationPost?.id || 'new');
+    const destinationKey = interaction.guildId + ':' + destinationPost.id;
     if (chestDestinationsInProgress.has(destinationKey)) {
       return InteractionHelper.safeEditReply(interaction, {
         content: 'A chest is already being generated for that destination. Try again in a moment.',
@@ -161,32 +138,17 @@ export default {
     }
     chestDestinationsInProgress.add(destinationKey);
 
-    let createdThread = null;
     let postedMessage = null;
     try {
       const chest = generateTreasureChest({ rarity });
       const embed = buildChestEmbed(chest, interaction);
-      if (createNewPost) {
-        createdThread = await forum.threads.create({
-          name: chest.label + ' Treasure Chest',
-          message: {
-            embeds: [embed],
-            allowedMentions: { parse: [] },
-          },
-          reason: 'Staff-generated treasure chest',
-        });
-      } else {
-        postedMessage = await destinationPost.send({
-          embeds: [embed],
-          allowedMentions: { parse: [] },
-        });
-      }
+      postedMessage = await destinationPost.send({
+        embeds: [embed],
+        allowedMentions: { parse: [] },
+      });
 
-      const thread = createdThread || destinationPost;
-      const starterMessage = createdThread && !createdThread.lastMessageId
-        ? await createdThread.fetchStarterMessage().catch(() => null)
-        : null;
-      const chestMessageId = postedMessage?.id || createdThread?.lastMessageId || starterMessage?.id || null;
+      const thread = destinationPost;
+      const chestMessageId = postedMessage.id;
       const storedChest = makeStoredChest(chest, chestMessageId);
       const loot = await client.db.get('berry:loot:' + interaction.guildId, { posts: {} });
       loot.posts ||= {};
@@ -195,7 +157,7 @@ export default {
       loot.posts[thread.id] = {
         ...previousPost,
         name: thread.name || previousPost.name || chest.label + ' Treasure Chest',
-        parentId: forum.id,
+        parentId: destinationPost.parentId,
         chests: [...previousChests, storedChest],
         updatedAt: Date.now(),
       };
@@ -206,16 +168,13 @@ export default {
 
       const link = 'https://discord.com/channels/' + interaction.guildId + '/' + thread.id;
       return InteractionHelper.safeEditReply(interaction, {
-        content: createNewPost
-          ? 'Created a new **' + chest.label + ' Treasure Chest** post: ' + link
-          : 'Posted a new **' + chest.label + ' Treasure Chest** in <#' + thread.id + '>: ' + link,
+        content: 'Posted a new **' + chest.label + ' Treasure Chest** in Forum post <#' + thread.id + '>: ' + link,
         allowedMentions: { parse: [] },
       });
     } catch (error) {
       if (postedMessage) await postedMessage.delete().catch(() => {});
-      if (createdThread) await createdThread.delete('Chest storage failed').catch(() => {});
       return InteractionHelper.safeEditReply(interaction, {
-        content: 'The chest could not be posted and saved. Check the bot’s Forum and database permissions, then try again.',
+        content: 'The chest could not be posted and saved. Check the bot’s access to that Forum post and database permissions, then try again.',
       });
     } finally {
       chestDestinationsInProgress.delete(destinationKey);
