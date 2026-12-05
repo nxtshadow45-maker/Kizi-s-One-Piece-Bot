@@ -96,8 +96,12 @@ class TitanBot extends Client {
       }
       
       startupLog('Registering slash commands globally and per server when needed...');
-      await this.registerCommands();
-      startupLog('Slash commands registration complete');
+      const commandsRegistered = await this.registerCommands();
+      if (commandsRegistered) {
+        startupLog('Slash commands registration complete');
+      } else {
+        startupLog('Slash command registration failed; bot is online but commands may not be updated.');
+      }
       
       const databaseMode = dbStatus.isDegraded
         ? 'Optional in-memory mode (data resets after restart)'
@@ -330,8 +334,10 @@ class TitanBot extends Client {
   async registerCommands() {
     try {
       await registerSlashCommands(this, { clientId: this.config.bot.clientId });
+      return true;
     } catch (error) {
       logger.error('Error registering commands:', error);
+      return false;
     }
   }
 
