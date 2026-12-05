@@ -40,6 +40,6 @@ export async function getMiningDeposits(client, guildId, locationId) {
 }
 
 export async function saveMiningDeposits(client, guildId, locationId, deposits) {
-  await client.db.set(depositKey(guildId, locationId), deposits);
-  return deposits;
+  const result = await client.db.set(depositKey(guildId, locationId), deposits);
+  return result !== false;
 }
