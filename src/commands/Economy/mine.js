@@ -1,93 +1,134 @@
-import { SlashCommandBuilder } from 'discord.js';
-import { createEmbed, errorEmbed, successEmbed, infoEmbed, warningEmbed } from '../../utils/embeds.js';
-import { getEconomyData, setEconomyData } from '../../utils/economy.js';
-import { withErrorHandling, createError, ErrorTypes } from '../../utils/errorHandler.js';
-import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { ChannelType, SlashCommandBuilder } from 'discord.js';
+import { randomUUID } from 'node:crypto';
+import { getEconomyData, setEconomyData, formatCurrency } from '../../utils/economy.js';
+import { addInventoryCount } from '../../services/berryInventory.js';
+import { isForumPost } from '../../services/berryLootPosts.js';
+import { getMiningDeposits, rollMineral, saveMiningDeposits } from '../../services/miningSystem.js';
 
 const MINE_COOLDOWN = 60 * 60 * 1000;
-const BASE_MIN_REWARD = 400;
-const BASE_MAX_REWARD = 1200;
-const PICKAXE_MULTIPLIER = 1.2;
-const DIAMOND_PICKAXE_MULTIPLIER = 2.0;
+const activeMiners = new Set();
 
-const MINE_LOCATIONS = [
-    "abandoned gold mine",
-    "dark, damp cave",
-    "backyard rock quarry",
-    "volcanic obsidian vent",
-    "deep-sea mineral trench",
-];
+function itemKey(name) {
+  return 'mineral_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+async function publishMineResult(location, payload, user) {
+  if (location.type === ChannelType.GuildForum) {
+    return location.threads.create({
+      name: ('Mining find — ' + user.username + ' — ' + Date.now()).slice(0, 100),
+      message: payload,
+      reason: 'Publish a mining result in the selected Forum',
+    });
+  }
+  return location.send(payload);
+}
 
 export default {
-    data: new SlashCommandBuilder()
-        .setName('mine')
-        .setDescription('Go mining to earn money'),
+  data: new SlashCommandBuilder()
+    .setName('mine')
+    .setDescription('Mine for minerals at a Forum location and add your find to inventory.')
+    .addStringOption(option => option.setName('action')
+      .setDescription('Mining action')
+      .addChoices({ name: 'Mine for minerals', value: 'mine' })
+      .setRequired(true))
+    .addChannelOption(option => option.setName('location')
+      .setDescription('Choose a Forum or a post inside a Forum')
+      .addChannelTypes(ChannelType.GuildForum, ChannelType.PublicThread)
+      .setRequired(true)),
 
-    execute: withErrorHandling(async (interaction, config, client) => {
-        const deferred = await InteractionHelper.safeDefer(interaction);
-        if (!deferred) return;
-            
-            const userId = interaction.user.id;
-            const guildId = interaction.guildId;
-            const now = Date.now();
+  async execute(interaction, _config, client) {
+    if (!interaction.inGuild()) {
+      return interaction.reply({ content: 'Use mining inside a server.', ephemeral: true });
+    }
+    if (interaction.options.getString('action') !== 'mine') {
+      return interaction.reply({ content: 'Choose the mine action.', ephemeral: true });
+    }
 
-            const userData = await getEconomyData(client, guildId, userId);
-            const lastMine = userData.lastMine || 0;
-            const hasDiamondPickaxe = userData.inventory["diamond_pickaxe"] || 0;
-            const hasPickaxe = userData.inventory["pickaxe"] || 0;
+    const location = interaction.options.getChannel('location');
+    if (!location || location.guildId !== interaction.guildId
+      || (location.type !== ChannelType.GuildForum && !await isForumPost(location))) {
+      return interaction.reply({ content: 'Choose a Forum channel or a post inside a Forum.', ephemeral: true });
+    }
 
-            if (now < lastMine + MINE_COOLDOWN) {
-                const remaining = lastMine + MINE_COOLDOWN - now;
-                const hours = Math.floor(remaining / (1000 * 60 * 60));
-                const minutes = Math.floor(
-                    (remaining % (1000 * 60 * 60)) / (1000 * 60),
-                );
+    const lockKey = interaction.guildId + ':' + interaction.user.id;
+    if (activeMiners.has(lockKey)) {
+      return interaction.reply({ content: 'Your mining attempt is already being processed.', ephemeral: true });
+    }
+    activeMiners.add(lockKey);
 
-                throw createError(
-                    "Mining cooldown active",
-                    ErrorTypes.RATE_LIMIT,
-                    `Your pickaxe is cooling down. Wait for **${hours}h ${minutes}m** before mining again.`,
-                    { remaining, cooldownType: 'mine' }
-                );
-            }
+    try {
+      const now = Date.now();
+      const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
+      const remaining = (account.lastMine || 0) + MINE_COOLDOWN - now;
+      if (remaining > 0) {
+        const minutes = Math.ceil(remaining / 60000);
+        return interaction.reply({
+          content: 'Your mining cooldown is active. Try again in **' + minutes + ' minute(s)**.',
+          ephemeral: true,
+        });
+      }
 
-            const baseEarned =
-                Math.floor(
-                    Math.random() * (BASE_MAX_REWARD - BASE_MIN_REWARD + 1),
-                ) + BASE_MIN_REWARD;
+      await interaction.deferReply({ ephemeral: true });
+      const originalAccount = structuredClone(account);
+      const depositsBefore = await getMiningDeposits(client, interaction.guildId, location.id);
+      const depositsAfter = structuredClone(depositsBefore);
+      let mineral;
+      let minedFromCache = false;
+      const availableIndex = depositsAfter.findIndex(entry => entry.quantity > 0);
+      if (availableIndex >= 0) {
+        mineral = { ...depositsAfter[availableIndex].mineral };
+        depositsAfter[availableIndex].quantity -= 1;
+        if (depositsAfter[availableIndex].quantity <= 0) depositsAfter.splice(availableIndex, 1);
+        minedFromCache = true;
+      } else {
+        mineral = rollMineral();
+      }
 
-            let finalEarned = baseEarned;
-            let multiplierMessage = "";
+      addInventoryCount(account, itemKey(mineral.name), 1, mineral.name, {
+        kind: 'mineral',
+        source: 'mining',
+        category: mineral.category,
+        rarity: mineral.rarity,
+        worth: Number.isSafeInteger(mineral.value) ? mineral.value : null,
+        valueText: mineral.valueText || null,
+      });
+      account.lastMine = now;
 
-            if (hasDiamondPickaxe > 0) {
-                finalEarned = Math.floor(baseEarned * DIAMOND_PICKAXE_MULTIPLIER);
-                multiplierMessage = `\n💎 **Diamond Pickaxe Bonus: +100%**`;
-            } else if (hasPickaxe > 0) {
-                finalEarned = Math.floor(baseEarned * PICKAXE_MULTIPLIER);
-                multiplierMessage = `\n⛏️ **Pickaxe Bonus: +20%**`;
-            }
+      if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
+        return interaction.editReply({ content: 'I could not save your mining find. Nothing was taken from the location.' });
+      }
+      if (minedFromCache && !await saveMiningDeposits(client, interaction.guildId, location.id, depositsAfter)) {
+        await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
+        return interaction.editReply({ content: 'I could not update the ore deposit, so your inventory was restored.' });
+      }
 
-            const location =
-                MINE_LOCATIONS[
-                    Math.floor(Math.random() * MINE_LOCATIONS.length)
-                ];
+      const value = Number.isSafeInteger(mineral.value) ? formatCurrency(mineral.value) : (mineral.valueText || 'Value not supplied');
+      const payload = {
+        content: '⛏️ ' + interaction.user.toString() + ' found **' + mineral.name + '** (' + mineral.rarity.replaceAll('_', ' ') + ').\n'
+          + 'Category: ' + mineral.category + ' · Value: **' + value + '**'
+          + (minedFromCache ? '\nThis ore came from the staff-placed deposit.' : ''),
+        allowedMentions: { users: [interaction.user.id], parse: [] },
+      };
+      let posted;
+      try {
+        posted = await publishMineResult(location, payload, interaction.user);
+      } catch (error) {
+        await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
+        if (minedFromCache) await saveMiningDeposits(client, interaction.guildId, location.id, depositsBefore).catch(() => {});
+        return interaction.editReply({ content: 'I could not post the mining result. Your inventory and the ore deposit were restored where storage allowed it.' });
+      }
 
-            userData.wallet += finalEarned;
-userData.lastMine = now;
-
-            await setEconomyData(client, guildId, userId, userData);
-
-            const embed = successEmbed(
-                "💰 Mining Expedition Successful!",
-                `You explored a **${location}** and managed to find minerals worth **$${finalEarned.toLocaleString()}**!${multiplierMessage}`,
-            )
-                .addFields({
-                    name: "New Cash Balance",
-                    value: `$${userData.wallet.toLocaleString()}`,
-                    inline: true,
-                })
-                .setFooter({ text: `Next mine available in 1 hour.` });
-
-            await InteractionHelper.safeEditReply(interaction, { embeds: [embed] });
-    }, { command: 'mine' })
+      const resultLocation = posted?.isThread?.() ? posted : location;
+      const link = resultLocation?.id
+        ? 'https://discord.com/channels/' + interaction.guildId + '/' + resultLocation.id
+        : '';
+      return interaction.editReply({
+        content: 'You mined **' + mineral.name + '** and added it to inventory view.\n'
+          + 'Rarity: **' + mineral.rarity.replaceAll('_', ' ') + '** · Category: **' + mineral.category + '** · Value: **' + value + '**'
+          + (link ? '\nResult: ' + link : ''),
+      });
+    } finally {
+      activeMiners.delete(lockKey);
+    }
+  },
 };
