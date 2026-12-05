@@ -2244,6 +2244,66 @@ export const LOOT_CATALOGUE = Object.freeze([
     "staffApprovalRequired": false
   },
   {
+    "id": "secret:pluton_blueprints",
+    "name": "Pluton Blueprints",
+    "category": "Secret Ancient Weapon Blueprints",
+    "rarity": "secret",
+    "value": null,
+    "valueText": "No Beli value supplied",
+    "kind": "secret",
+    "staffApprovalRequired": false
+  },
+  {
+    "id": "secret:uranus_blueprints",
+    "name": "Uranus Blueprints",
+    "category": "Secret Ancient Weapon Blueprints",
+    "rarity": "secret",
+    "value": null,
+    "valueText": "No Beli value supplied",
+    "kind": "secret",
+    "staffApprovalRequired": false
+  },
+  {
+    "id": "secret:poseidon_whistle",
+    "name": "Poseidon Whistle",
+    "category": "Secret Relic",
+    "rarity": "secret",
+    "value": null,
+    "valueText": "No Beli value supplied",
+    "kind": "secret",
+    "staffApprovalRequired": false
+  },
+  {
+    "id": "secret:mother_flame",
+    "name": "Mother Flame",
+    "category": "Secret Power Source — Nigh-Infinite Power",
+    "rarity": "secret",
+    "value": null,
+    "valueText": "No Beli value supplied",
+    "kind": "secret",
+    "staffApprovalRequired": false
+  },
+  {
+    "id": "secret:joyboys_heart",
+    "name": "Joyboy's Heart",
+    "category": "Secret Power Source — Infinite Power",
+    "rarity": "secret",
+    "value": null,
+    "valueText": "No Beli value supplied",
+    "kind": "secret",
+    "staffApprovalRequired": false
+  },
+  {
+    "id": "secret:road_poneglyph",
+    "name": "Road Poneglyph",
+    "category": "Secret Historical Artifact",
+    "rarity": "secret",
+    "value": null,
+    "valueText": "No Beli value supplied",
+    "kind": "secret",
+    "staffApprovalRequired": false
+  },
+  {
     "id": "fruit:basic_paramecia:205",
     "name": "Ope Ope no Mi",
     "category": "Paramecia",
@@ -2681,6 +2741,15 @@ export const DEVIL_FRUIT_DROP_CHANCES = Object.freeze({
   'Special Paramecia': 0.0075,
   'Mythical Zoan': 0.0025,
   'God Fruit': 0.0005,
+});
+
+export const SECRET_LOOT_DROP_CHANCES = Object.freeze({
+  'Pluton Blueprints': 0.0004,
+  'Uranus Blueprints': 0.0003,
+  'Poseidon Whistle': 0.0005,
+  'Mother Flame': 0.0005,
+  "Joyboy's Heart": 0.0001,
+  'Road Poneglyph': 0.00025,
 });
 
 export const WEAPON_GRADE_CHANCES = Object.freeze({
