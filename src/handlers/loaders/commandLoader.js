@@ -223,17 +223,19 @@ function validateCommands(commands) {
 
 function prepareCommandsForRegistration(commands) {
     if (commands.length >= COMMAND_COUNT_WARN_THRESHOLD) {
-        logger.warn(`Command count (${commands.length}) is near Discord's ${MAX_COMMANDS} global command limit`);
+        logger.warn(`Global slash command count (${Math.min(commands.length, MAX_COMMANDS)}) is near Discord's ${MAX_COMMANDS} global command limit`);
     }
 
-    if (commands.length <= MAX_COMMANDS) {
-        return commands;
+    if (commands.length > MAX_COMMANDS * 2) {
+        throw new Error(`This bot has ${commands.length} top-level commands. Discord supports at most ${MAX_COMMANDS} global plus ${MAX_COMMANDS} guild-specific commands; combine commands into groups before registering more.`);
     }
 
-    logger.warn(`Command count (${commands.length}) exceeds Discord limit (${MAX_COMMANDS}), truncating...`);
-    const truncated = commands.slice(0, MAX_COMMANDS);
-    logger.info(`Truncated to ${truncated.length} commands for registration`);
-    return truncated;
+    const globalCommands = commands.slice(0, MAX_COMMANDS);
+    const guildCommands = commands.slice(MAX_COMMANDS);
+    if (guildCommands.length > 0) {
+        logger.warn(`${guildCommands.length} commands exceed the global limit and will be registered as server-specific commands.`);
+    }
+    return { globalCommands, guildCommands };
 }
 
 async function registerGlobalCommands(client, clientId, commands, totalSubcommands) {
@@ -245,12 +247,13 @@ async function registerGlobalCommands(client, clientId, commands, totalSubcomman
         throw new Error('Discord REST client is not available for slash command registration');
     }
 
-    logger.info(`Preparing to register ${totalSubcommands + commands.length} commands globally`);
+    logger.info(`Preparing to register ${totalSubcommands + commands.length} commands`);
     logger.info('Validating commands before registration...');
     validateCommands(commands);
     logger.info('Command validation passed');
 
-    const commandsToRegister = prepareCommandsForRegistration(commands);
+    const { globalCommands, guildCommands } = prepareCommandsForRegistration(commands);
+    const commandsToRegister = globalCommands;
 
     if (botConfig.commands?.deleteCommands) {
         logger.info('Clearing existing global commands before registration...');
@@ -261,6 +264,30 @@ async function registerGlobalCommands(client, clientId, commands, totalSubcomman
     await client.rest.put(`/applications/${clientId}/commands`, { body: commandsToRegister });
     logger.info(`Successfully registered ${commandsToRegister.length} global commands`);
     logger.info('Global commands may take up to an hour to appear in all servers on first deploy');
+
+    const guilds = [...(client.guilds?.cache?.values?.() || [])];
+    const managedNames = new Set(commands.map(command => command.name));
+    if (guildCommands.length > 0 && guilds.length === 0) {
+        throw new Error('Guild cache is empty while server-specific overflow commands need registration.');
+    }
+
+    for (const guild of guilds) {
+        const route = `/applications/${clientId}/guilds/${guild.id}/commands`;
+        const existingGuildCommands = await client.rest.get(route).catch(error => {
+            logger.warn(`Could not read existing server commands for ${guild.id}; replacing them with bot-managed overflow commands:`, error.message);
+            return [];
+        });
+        const preservedCommands = Array.isArray(existingGuildCommands)
+            ? existingGuildCommands.filter(command => !managedNames.has(command.name))
+            : [];
+        const guildCommandsToRegister = [...preservedCommands, ...guildCommands];
+        if (guildCommandsToRegister.length > MAX_COMMANDS) {
+            throw new Error(`Guild ${guild.id} already has too many server-specific commands to register bot overflow commands safely.`);
+        }
+
+        await client.rest.put(route, { body: guildCommandsToRegister });
+        logger.info(`Synchronized ${guildCommands.length} server-specific overflow commands for ${guild.name} (${guild.id})`);
+    }
 }
 
 export async function registerCommands(client, options = {}) {
