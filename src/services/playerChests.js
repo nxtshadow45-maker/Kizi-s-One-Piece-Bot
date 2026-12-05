@@ -12,12 +12,12 @@ export function ensureOwnedChests(account) {
   return account.ownedChests;
 }
 
-export function createOwnedChest(account, name) {
+export function createOwnedChest(account, name, ownerId = null) {
   const chests = ensureOwnedChests(account);
   const chest = {
     id: randomUUID(),
     name: String(name || 'Storage Chest').trim().slice(0, 80) || 'Storage Chest',
-    ownerId: null,
+    ownerId,
     status: 'inventory',
     contents: [],
     createdAt: Date.now(),
@@ -64,8 +64,8 @@ export async function getPlacedChests(client, guildId, locationId) {
 }
 
 export async function savePlacedChests(client, guildId, locationId, chests) {
-  await client.db.set(placedKey(guildId, locationId), chests);
-  return chests;
+  const result = await client.db.set(placedKey(guildId, locationId), chests);
+  return result !== false;
 }
 
 export function normalizeChestContents(chest) {
