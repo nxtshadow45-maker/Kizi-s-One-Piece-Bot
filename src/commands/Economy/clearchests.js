@@ -124,6 +124,7 @@ export default {
 
     const loot = await loadLoot(client, interaction.guildId);
     const targetMap = new Map();
+    const forumThreads = new Map();
     let archivedScanFailed = false;
     if (isForumChannel) {
       for (const [threadId, post] of Object.entries(loot.posts || {})) {
@@ -132,6 +133,7 @@ export default {
       const discovered = await fetchForumThreads(location);
       archivedScanFailed = discovered.archivedScanFailed;
       for (const [threadId, thread] of discovered.threads) {
+        forumThreads.set(threadId, thread);
         if (!targetMap.has(threadId)) {
           targetMap.set(threadId, {
             name: thread.name,
@@ -178,7 +180,7 @@ export default {
     for (const { threadId, generated } of threadsToClean) {
       const thread = isPost && threadId === location.id
         ? location
-        : await interaction.guild.channels.fetch(threadId).catch(() => null);
+        : forumThreads.get(threadId) || await interaction.guild.channels.fetch(threadId).catch(() => null);
       const result = await deleteGeneratedChestMessages(thread, generated, client.user.id);
       deletedMessages += result.deleted;
       failedMessageDeletes += result.failed;
