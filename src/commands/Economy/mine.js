@@ -1,5 +1,4 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
-import { randomUUID } from 'node:crypto';
 import { getEconomyData, setEconomyData, formatCurrency } from '../../utils/economy.js';
 import { addInventoryCount } from '../../services/berryInventory.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
@@ -57,18 +56,17 @@ export default {
     activeMiners.add(lockKey);
 
     try {
+      await interaction.deferReply({ ephemeral: true });
       const now = Date.now();
       const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
       const remaining = (account.lastMine || 0) + MINE_COOLDOWN - now;
       if (remaining > 0) {
         const minutes = Math.ceil(remaining / 60000);
-        return interaction.reply({
+        return interaction.editReply({
           content: 'Your mining cooldown is active. Try again in **' + minutes + ' minute(s)**.',
-          ephemeral: true,
         });
       }
 
-      await interaction.deferReply({ ephemeral: true });
       const originalAccount = structuredClone(account);
       const depositsBefore = await getMiningDeposits(client, interaction.guildId, location.id);
       const depositsAfter = structuredClone(depositsBefore);
