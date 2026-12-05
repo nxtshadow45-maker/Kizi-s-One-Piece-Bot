@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { isStaff } from '../../services/berryRpg.js';
 import { isForumPost, saveLootPostConfig } from '../../services/berryLootPosts.js';
 import { formatBeli, generateTreasureChest } from '../../services/chestGenerator.js';
-import { CHEST_PROFILES } from '../../services/lootCatalogue.js';
+import { CHEST_PROFILES, SECRET_LOOT_DROP_CHANCES } from '../../services/lootCatalogue.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
 const chestDestinationsInProgress = new Set();
@@ -62,6 +62,18 @@ function buildChestEmbed(chest, interaction) {
     });
   }
 
+  if (chest.secretRewards?.length) {
+    embed.addFields({
+      name: 'SECRET BONUS REWARDS',
+      value: chest.secretRewards.map(item =>
+        '**' + item.name + '** — ' + item.category + ' · ' +
+        (item.valueText || 'No Beli value supplied') + ' · ' +
+        SECRET_LOOT_DROP_CHANCES[item.name] + '% chance per chest'
+      ).join('\n').slice(0, 1000),
+      inline: false,
+    });
+  }
+
   return embed;
 }
 
@@ -75,6 +87,9 @@ function makeStoredChest(chest, messageId = null) {
       quantity: 1,
       specialBonus: true,
     });
+  }
+  for (const reward of chest.secretRewards || []) {
+    items.push({ ...reward, quantity: 1, specialBonus: true });
   }
 
   return {
