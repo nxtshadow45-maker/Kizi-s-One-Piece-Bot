@@ -95,6 +95,7 @@ export default {
     if (!token) return interaction.reply({ content: 'Choose an item for this action.', ephemeral: true });
     const amount = interaction.options.getInteger('amount') || 1;
     const originalAccount = structuredClone(account);
+    let itemName = '';
 
     if (action === 'deposit') {
       const entry = findInventoryEntry(account, token);
@@ -102,6 +103,7 @@ export default {
         return interaction.reply({ content: 'Choose a regular item from your inventory. Storage chests cannot be stored inside another chest.', ephemeral: true });
       }
       if (amount > entry.count) return interaction.reply({ content: 'You only have ' + entry.count + ' × ' + entry.name + '.', ephemeral: true });
+      itemName = entry.name;
       if (storageContentsCount(chest) + amount > 5) {
         return interaction.reply({ content: 'That chest holds 5 items total. It currently contains ' + storageContentsCount(chest) + '.', ephemeral: true });
       }
@@ -121,6 +123,7 @@ export default {
       if (!stored || stored.quantity < amount) {
         return interaction.reply({ content: 'That item is no longer stored in this chest.', ephemeral: true });
       }
+      itemName = stored.name;
       addInventoryCount(account, stored.key, amount, stored.name, stored.metadata);
       stored.quantity -= amount;
       if (stored.quantity <= 0) chest.contents = chest.contents.filter(entry => entry.key !== stored.key);
@@ -135,8 +138,8 @@ export default {
 
     return interaction.reply({
       content: action === 'deposit'
-        ? '📦 Stored **' + amount + ' × ' + entry.name + '** in **' + chest.name + '**. Capacity: ' + storageContentsCount(chest) + '/5.'
-        : '🎒 Took **' + amount + ' × ' + stored.name + '** out of **' + chest.name + '**.',
+        ? '📦 Stored **' + amount + ' × ' + itemName + '** in **' + chest.name + '**. Capacity: ' + storageContentsCount(chest) + '/5.'
+        : '🎒 Took **' + amount + ' × ' + itemName + '** out of **' + chest.name + '**.',
       ephemeral: true,
     });
   },
