@@ -25,9 +25,21 @@ async function deleteGeneratedChestMessages(thread, chestEntries, botId) {
     if (message?.author?.id === botId) candidates.set(message.id, message);
   }
 
-  const recent = await thread.messages.fetch({ limit: 100 }).catch(() => null);
-  for (const message of recent?.values?.() || []) {
-    if (isGeneratedChestMessage(message, botId)) candidates.set(message.id, message);
+  let before;
+  let scannedMessages = 0;
+  const maxMessagesToScan = 10000;
+  while (scannedMessages < maxMessagesToScan) {
+    const limit = Math.min(100, maxMessagesToScan - scannedMessages);
+    const page = await thread.messages.fetch({ limit, ...(before ? { before } : {}) }).catch(() => null);
+    if (!page?.size) break;
+
+    for (const message of page.values()) {
+      if (isGeneratedChestMessage(message, botId)) candidates.set(message.id, message);
+    }
+    scannedMessages += page.size;
+    const oldestMessage = page.last();
+    if (page.size < limit || !oldestMessage?.id || oldestMessage.id === before) break;
+    before = oldestMessage.id;
   }
 
   const results = await Promise.all([...candidates.values()].map(message =>
@@ -36,6 +48,8 @@ async function deleteGeneratedChestMessages(thread, chestEntries, botId) {
   return {
     deleted: results.filter(Boolean).length,
     failed: results.filter(result => !result).length,
+    scannedMessages,
+    scanLimitReached: scannedMessages >= maxMessagesToScan,
   };
 }
 
@@ -115,6 +129,7 @@ export default {
 
     let deletedMessages = 0;
     let failedMessageDeletes = 0;
+  let scanLimitReached = false;
     for (const { threadId, generated } of threadsToClean) {
       const thread = isPost && threadId === location.id
         ? location
@@ -122,6 +137,7 @@ export default {
       const result = await deleteGeneratedChestMessages(thread, generated, client.user.id);
       deletedMessages += result.deleted;
       failedMessageDeletes += result.failed;
+      scanLimitReached ||= result.scanLimitReached;
     }
 
     if (removedChestCount === 0 && deletedMessages === 0) {
@@ -132,7 +148,8 @@ export default {
 
     const message = 'Cleared ' + removedChestCount + ' generated chest record(s) and deleted ' +
       deletedMessages + ' chest message(s).' +
-      (failedMessageDeletes ? ' ' + failedMessageDeletes + ' message(s) could not be deleted; the loot records are still cleared.' : '');
+      (failedMessageDeletes ? ' ' + failedMessageDeletes + ' message(s) could not be deleted; the loot records are still cleared.' : '') +
+      (scanLimitReached ? ' A post had more than 10,000 messages, so older messages were not scanned.' : '');
     return InteractionHelper.safeEditReply(interaction, { content: message });
   },
 };
