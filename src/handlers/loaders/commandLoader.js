@@ -10,6 +10,15 @@ const __dirname = path.dirname(__filename);
 const MAX_COMMANDS = 100;
 const COMMAND_COUNT_WARN_THRESHOLD = 90;
 
+// These generic utilities are hidden from Discord's slash menu to reserve
+// discoverability for One Piece RP commands. Their source files stay intact.
+const HIDDEN_GENERIC_COMMAND_FILES = new Set([
+    'avatar', 'balance', 'baseconvert', 'calculate', 'count', 'embedbuilder',
+    'firstmsg', 'flip', 'generatepassword', 'hexcolor', 'poll', 'randomuser',
+    'roll', 'search', 'serverinfo', 'shorten', 'stats', 'support', 'time',
+    'unixtime', 'uptime', 'userinfo', 'weather',
+]);
+
 function getSubcommandInfo(commandData) {
     const subcommands = [];
     
@@ -59,6 +68,7 @@ export async function loadCommands(client) {
     logger.info(`Found ${commandFiles.length} command files to load`);
     
     const uniqueCommandNames = new Set();
+    client.hiddenCommandNames = new Set();
     
     for (const filePath of commandFiles) {
         try {
@@ -80,6 +90,12 @@ export async function loadCommands(client) {
             command.filePath = normalizedPath;
             
             const primaryCommandName = command.data.name;
+
+            if (HIDDEN_GENERIC_COMMAND_FILES.has(commandName)) {
+                client.hiddenCommandNames.add(primaryCommandName);
+                logger.info(`Hiding generic slash command: /${primaryCommandName}`);
+                continue;
+            }
             
             if (!uniqueCommandNames.has(primaryCommandName)) {
                 uniqueCommandNames.add(primaryCommandName);
@@ -266,7 +282,10 @@ async function registerGlobalCommands(client, clientId, commands, totalSubcomman
     logger.info('Global commands may take up to an hour to appear in all servers on first deploy');
 
     const guilds = [...(client.guilds?.cache?.values?.() || [])];
-    const managedNames = new Set(commands.map(command => command.name));
+    const managedNames = new Set([
+        ...commands.map(command => command.name),
+        ...(client.hiddenCommandNames || []),
+    ]);
     if (guildCommands.length > 0 && guilds.length === 0) {
         throw new Error('Guild cache is empty while server-specific overflow commands need registration.');
     }
