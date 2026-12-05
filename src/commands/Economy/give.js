@@ -90,6 +90,9 @@ export default {
     }
 
     const item = findInventoryEntry(senderAccount, itemToken);
+    if (item?.metadata.kind === 'chest') {
+      return interaction.reply({ content: 'Owned storage chests cannot be gifted. Use /placechest or /storechest.', ephemeral: true });
+    }
     if (!item) {
       return interaction.reply({ content: 'That item is no longer in your inventory. Select it again from the item list.', ephemeral: true });
     }
