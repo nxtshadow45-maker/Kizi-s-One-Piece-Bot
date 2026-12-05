@@ -1,6 +1,7 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import { adjustBerries, cleanName, loadShops, saveConfig } from '../../services/berryRpg.js';
 import { formatCurrency, getEconomyData, setEconomyData } from '../../utils/economy.js';
+import { findInventoryEntry, inventoryEntries, inventoryToken, removeInventoryCount } from '../../services/berryInventory.js';
 
 const slug = value => cleanName(value).toLowerCase();
 
@@ -29,14 +30,28 @@ async function getLinkedChannelText(client, shop) {
 export default {
   data: new SlashCommandBuilder()
     .setName('shop')
-    .setDescription('Browse a shop or buy one item with Berries.')
-    .addStringOption(option => option.setName('shop').setDescription('Shop or forum post').setAutocomplete(true))
-    .addStringOption(option => option.setName('item').setDescription('Choose an item to buy').setAutocomplete(true)),
+    .setDescription('Browse shops, buy items, or sell your inventory.')
+    .addStringOption(option => option.setName('action')
+      .setDescription('Choose whether to browse, buy, or sell')
+      .addChoices({ name: 'Buy from a shop', value: 'buy' }, { name: 'Sell from inventory', value: 'sell' }))
+    .addStringOption(option => option.setName('shop').setDescription('Shop to browse or buy from').setAutocomplete(true))
+    .addStringOption(option => option.setName('item').setDescription('Shop item to buy or inventory item to sell').setAutocomplete(true))
+    .addIntegerOption(option => option.setName('amount').setDescription('How many to sell or buy (defaults to 1)').setMinValue(1).setMaxValue(99)),
 
   async autocomplete(interaction, client) {
     const shops = await loadShops(client, interaction.guildId);
     const focused = interaction.options.getFocused(true);
     const query = String(focused.value || '').toLowerCase();
+    if (focused.name === 'item' && interaction.options.getString('action') === 'sell') {
+      const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
+      return interaction.respond(inventoryEntries(account)
+        .filter(entry => entry.name.toLowerCase().includes(query))
+        .slice(0, 25)
+        .map(entry => ({
+          name: (entry.name + ' × ' + entry.count + ' — ' + (Number.isSafeInteger(entry.metadata.worth) ? formatCurrency(entry.metadata.worth) : 'value not listed')).slice(0, 100),
+          value: inventoryToken(entry.key),
+        })));
+    }
     if (focused.name === 'shop') {
       return interaction.respond(Object.values(shops).filter(shop => shop.enabled !== false)
         .filter(shop => shop.name.toLowerCase().includes(query)).slice(0, 25)
@@ -50,9 +65,39 @@ export default {
   },
 
   async execute(interaction, config, client) {
-    const shops = await loadShops(client, interaction.guildId);
+    const action = interaction.options.getString('action') || 'buy';
     const shopName = interaction.options.getString('shop');
     const itemName = interaction.options.getString('item');
+    if (action === 'sell') {
+      const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
+      const selected = findInventoryEntry(account, itemName);
+      const amount = interaction.options.getInteger('amount') || 1;
+      if (!selected) return interaction.reply({ content: 'Choose an item that is still in your inventory.', ephemeral: true });
+      const worth = selected.metadata.worth;
+      if (!Number.isSafeInteger(worth) || worth <= 0) {
+        return interaction.reply({ content: 'That item has no sell price in its saved catalogue data, so it cannot be sold for Berries.', ephemeral: true });
+      }
+      if (amount > selected.count) {
+        return interaction.reply({ content: 'You only have ' + selected.count + ' × ' + selected.name + '.', ephemeral: true });
+      }
+      const total = worth * amount;
+      if (!Number.isSafeInteger(total) || !Number.isSafeInteger((account.wallet || 0) + total)) {
+        return interaction.reply({ content: 'That sale would exceed the safe Berry balance limit.', ephemeral: true });
+      }
+      if (!removeInventoryCount(account, selected.key, amount)) {
+        return interaction.reply({ content: 'That amount is no longer available in your inventory.', ephemeral: true });
+      }
+      account.wallet = (account.wallet || 0) + total;
+      if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
+        return interaction.reply({ content: 'The sale could not be saved. Your item was not sold.', ephemeral: true });
+      }
+      return interaction.reply({
+        content: 'Sold **' + amount + ' × ' + selected.name + '** for **' + formatCurrency(total) + '**. New balance: **' + formatCurrency(account.wallet) + '**.',
+        ephemeral: true,
+      });
+    }
+
+    const shops = await loadShops(client, interaction.guildId);
     if (!shopName) {
       const available = Object.values(shops).filter(shop => shop.enabled !== false);
       const body = available.length
@@ -75,19 +120,21 @@ export default {
 
     const item = shop.items.find(value => value.name.toLowerCase() === itemName.toLowerCase());
     if (!item || item.stock < 1) return interaction.reply({ content: 'That item is sold out or no longer listed.', ephemeral: true });
+    const amount = interaction.options.getInteger('amount') || 1;
+    if (amount > item.stock) return interaction.reply({ content: 'That shop does not have that many in stock.', ephemeral: true });
     try {
-      const balance = await adjustBerries(client, interaction.guildId, interaction.user.id, -item.price);
-      item.stock -= 1;
+      const balance = await adjustBerries(client, interaction.guildId, interaction.user.id, -(item.price * amount));
+      item.stock -= amount;
       if (item.stock === 0) shop.items = shop.items.filter(value => value !== item);
       shops[shopKey] = shop;
       await saveConfig(client, 'shops', interaction.guildId, shops);
       const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
       const inventoryKey = 'shop_' + shopKey + '_' + slug(item.name).replaceAll(' ', '_');
-      account.inventory[inventoryKey] = (account.inventory[inventoryKey] || 0) + 1;
+      account.inventory[inventoryKey] = (account.inventory[inventoryKey] || 0) + amount;
       account.inventoryMeta ||= {};
       account.inventoryMeta[inventoryKey] = { name: item.name, source: 'shop' };
       await setEconomyData(client, interaction.guildId, interaction.user.id, account);
-      return interaction.reply({ content: '✅ You bought **' + item.name + '** for **' + formatCurrency(item.price) + '**. Remaining balance: **' + formatCurrency(balance) + '**.', ephemeral: true });
+      return interaction.reply({ content: '✅ You bought **' + amount + ' × ' + item.name + '** for **' + formatCurrency(item.price * amount) + '**. Remaining balance: **' + formatCurrency(balance) + '**.', ephemeral: true });
     } catch (error) {
       return interaction.reply({ content: error.message || 'Purchase failed. Please try again.', ephemeral: true });
     }
