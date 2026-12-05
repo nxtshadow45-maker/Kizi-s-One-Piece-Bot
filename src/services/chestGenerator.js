@@ -127,10 +127,14 @@ export function rollDevilFruit(random) {
 }
 
 export function rollSecretRewards(random = Math.random) {
-  return LOOT_CATALOGUE
-    .filter(item => item.rarity === 'secret' && SECRET_LOOT_DROP_CHANCES[item.name] > 0)
-    .filter(item => normalizedRandom(random) * 100 < SECRET_LOOT_DROP_CHANCES[item.name])
-    .map(item => ({ ...item, id: 'secret-reward:' + randomUUID() }));
+  let roll = normalizedRandom(random) * 100;
+  for (const item of LOOT_CATALOGUE) {
+    const chance = item.rarity === 'secret' ? SECRET_LOOT_DROP_CHANCES[item.name] || 0 : 0;
+    if (chance <= 0) continue;
+    roll -= chance;
+    if (roll < 0) return [{ ...item, id: 'secret-reward:' + randomUUID() }];
+  }
+  return [];
 }
 
 export function generateTreasureChest({ rarity, random = Math.random }) {
