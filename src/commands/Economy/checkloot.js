@@ -77,8 +77,6 @@ export default {
     let threadId = location.id;
     let post = posts[threadId];
 
-    // A stored Forum post may have been renamed or recreated. If its exact ID is
-    // missing, only use a parent/name match when it uniquely identifies one post.
     if (!post) {
       const matchingPosts = Object.entries(posts).filter(([, candidate]) =>
         candidate?.parentId === location.parentId
