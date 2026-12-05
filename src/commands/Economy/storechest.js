@@ -30,31 +30,32 @@ export default {
   async execute(interaction, _config, client) {
     const location = interaction.options.getChannel('location');
     if (!location || location.guildId !== interaction.guildId || !await isForumPost(location)) {
-      return interaction.reply({ content: 'Choose the Forum post containing your chest.', ephemeral: true });
+      return interaction.editReply({ content: 'Choose the Forum post containing your chest.' });
     }
 
+    await interaction.deferReply({ ephemeral: true });
     const placedBefore = await getPlacedChests(client, interaction.guildId, location.id);
     const record = placedBefore.find(chest =>
       chest.chestId === interaction.options.getString('chest')
       && chest.ownerId === interaction.user.id,
     );
-    if (!record) return interaction.reply({ content: 'That chest is not yours or is no longer placed in this post.', ephemeral: true });
+    if (!record) return interaction.editReply({ content: 'That chest is not yours or is no longer placed in this post.' });
 
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     const originalAccount = structuredClone(account);
     const chest = findOwnedChest(account, record.chestId);
     if (!chest || chest.ownerId !== interaction.user.id || chest.status !== 'placed' || chest.locationId !== location.id) {
-      return interaction.reply({ content: 'Ownership could not be verified. The chest was left in place.', ephemeral: true });
+      return interaction.editReply({ content: 'Ownership could not be verified. The chest was left in place.' });
     }
 
     addChestToInventory(account, chest);
     const placedAfter = placedBefore.filter(entry => entry.chestId !== chest.id);
     if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
-      return interaction.reply({ content: 'I could not save your chest pickup. It was left in the Forum post.', ephemeral: true });
+      return interaction.editReply({ content: 'I could not save your chest pickup. It was left in the Forum post.' });
     }
     if (!await savePlacedChests(client, interaction.guildId, location.id, placedAfter)) {
       await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
-      return interaction.reply({ content: 'I could not update the Forum chest record. Your chest was left in place.', ephemeral: true });
+      return interaction.editReply({ content: 'I could not update the Forum chest record. Your chest was left in place.' });
     }
 
     if (record.messageId) {
@@ -65,14 +66,13 @@ export default {
         } catch {
           await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
           await savePlacedChests(client, interaction.guildId, location.id, placedBefore);
-          return interaction.reply({ content: 'I could not remove the chest marker from this post, so the chest pickup was canceled.', ephemeral: true });
+          return interaction.editReply({ content: 'I could not remove the chest marker from this post, so the chest pickup was canceled.' });
         }
       }
     }
 
-    return interaction.reply({
+    return interaction.editReply({
       content: 'Picked up **' + chest.name + '** and returned it to your inventory. You can place it again with /placechest.',
-      ephemeral: true,
     });
   },
 };
