@@ -3,6 +3,7 @@ import { formatCurrency, getEconomyData, setEconomyData } from '../../utils/econ
 import {
   findInventoryEntry,
   inventoryEntries,
+  inventoryToken,
   addInventoryCount,
   removeInventoryCount,
 } from '../../services/berryInventory.js';
@@ -34,7 +35,7 @@ export default {
       .slice(0, 25)
       .map(item => ({
         name: (item.name + ' × ' + item.count).slice(0, 100),
-        value: item.key,
+        value: inventoryToken(item.key),
       }));
     return interaction.respond(choices);
   },
