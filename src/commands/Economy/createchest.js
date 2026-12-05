@@ -15,18 +15,18 @@ export default {
       .setRequired(true)),
 
   async execute(interaction, _config, client) {
+    await interaction.deferReply({ ephemeral: true });
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     if (ensureOwnedChests(account).length >= MAX_OWNED_CHESTS) {
-      return interaction.reply({ content: 'You can own up to ' + MAX_OWNED_CHESTS + ' storage chests.', ephemeral: true });
+      return interaction.editReply({ content: 'You can own up to ' + MAX_OWNED_CHESTS + ' storage chests.' });
     }
 
     const chest = createOwnedChest(account, interaction.options.getString('name'), interaction.user.id);
     if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
-      return interaction.reply({ content: 'I could not save your storage chest. Please try again.', ephemeral: true });
+      return interaction.editReply({ content: 'I could not save your storage chest. Please try again.' });
     }
-    return interaction.reply({
+    return interaction.editReply({
       content: '📦 Created **' + chest.name + '**. It is now in your inventory and can hold up to 5 items. Use /store to manage it.',
-      ephemeral: true,
     });
   },
 };
