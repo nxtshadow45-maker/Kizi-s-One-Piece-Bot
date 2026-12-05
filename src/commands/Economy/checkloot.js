@@ -77,8 +77,6 @@ export default {
     let threadId = location.id;
     let post = posts[threadId];
 
-    // A stored Forum post may have been renamed or recreated. If its exact ID is
-    // missing, only use a parent/name match when it uniquely identifies one post.
     if (!post) {
       const matchingPosts = Object.entries(posts).filter(([, candidate]) =>
         candidate?.parentId === location.parentId
@@ -91,22 +89,6 @@ export default {
         return interaction.reply({
           content: '**More than one saved chest post matches this name.** Choose the Forum channel in location to see all chest posts.',
           ephemeral: true,
-        });
-      }
-    }
-
-    if (!hasChestData(post)) {
-      const siblings = findPostsInForum(loot, location.parentId)
-        .filter(([savedThreadId]) => savedThreadId !== threadId && savedThreadId !== location.id);
-      if (siblings.length === 1) {
-        const [savedThreadId, savedPost] = siblings[0];
-        return interaction.reply(buildLootPanel(savedThreadId, savedPost));
-      }
-      if (siblings.length > 1) {
-        return interaction.reply({
-          content: '**This post is empty, but other posts in this Forum have chests:**\\n' +
-            buildForumPostList(interaction.guildId, siblings),
-          allowedMentions: { parse: [] },
         });
       }
     }

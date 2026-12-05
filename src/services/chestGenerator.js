@@ -5,6 +5,7 @@ import {
   FLEXIBLE_RARITY_WEIGHTS,
   GUARANTEED_MATCHING_RARITY_PERCENT,
   LOOT_CATALOGUE,
+  SECRET_LOOT_DROP_CHANCES,
   WEAPON_GRADE_CHANCES,
   WEAPON_TYPES,
 } from './lootCatalogue.js';
@@ -125,6 +126,17 @@ export function rollDevilFruit(random) {
   return null;
 }
 
+export function rollSecretRewards(random = Math.random) {
+  let roll = normalizedRandom(random) * 100;
+  for (const item of LOOT_CATALOGUE) {
+    const chance = item.rarity === 'secret' ? SECRET_LOOT_DROP_CHANCES[item.name] || 0 : 0;
+    if (chance <= 0) continue;
+    roll -= chance;
+    if (roll < 0) return [{ ...item, id: 'secret-reward:' + randomUUID() }];
+  }
+  return [];
+}
+
 export function generateTreasureChest({ rarity, random = Math.random }) {
   const profile = CHEST_PROFILES[rarity];
   if (!profile) throw new Error('Choose Common, Uncommon, Rare, Epic, or Legendary.');
@@ -159,10 +171,13 @@ export function generateTreasureChest({ rarity, random = Math.random }) {
 
   const generatedWeapon = rollWeaponReward(items, random);
   const devilFruit = rollDevilFruit(random);
+  const secretRewards = rollSecretRewards(random);
   const totalBeli = items.reduce((sum, item) => sum + (Number.isSafeInteger(item.value) ? item.value : 0), 0)
-    + (Number.isSafeInteger(devilFruit?.value) ? devilFruit.value : 0);
+    + (Number.isSafeInteger(devilFruit?.value) ? devilFruit.value : 0)
+    + secretRewards.reduce((sum, item) => sum + (Number.isSafeInteger(item.value) ? item.value : 0), 0);
   const unpricedCount = items.filter(item => !Number.isSafeInteger(item.value)).length
-    + (devilFruit && !Number.isSafeInteger(devilFruit.value) ? 1 : 0);
+    + (devilFruit && !Number.isSafeInteger(devilFruit.value) ? 1 : 0)
+    + secretRewards.filter(item => !Number.isSafeInteger(item.value)).length;
 
   return {
     rarity,
@@ -172,6 +187,7 @@ export function generateTreasureChest({ rarity, random = Math.random }) {
     items,
     generatedWeapon,
     devilFruit,
+    secretRewards,
     totalBeli,
     unpricedCount,
   };
