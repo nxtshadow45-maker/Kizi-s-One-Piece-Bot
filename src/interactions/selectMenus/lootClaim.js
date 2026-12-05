@@ -1,6 +1,6 @@
 import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { addInventoryCount } from '../../services/berryInventory.js';
-import { buildLootPanel, loadLootPost, saveLootPostConfig } from '../../services/berryLootPosts.js';
+import { buildLootPanel, loadLootPost, lootOptionToken, saveLootPostConfig } from '../../services/berryLootPosts.js';
 
 function inventoryKeyFor(item) {
   const slug = item.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -15,8 +15,10 @@ export default {
       return interaction.reply({ content: 'This loot selection is no longer available.', ephemeral: true });
     }
 
-    const [chestId, itemId] = interaction.values[0].split('~');
-    if (!chestId || !itemId) {
+    const selectedValue = interaction.values[0];
+    const isLegacyValue = selectedValue.includes('~');
+    const [legacyChestId, legacyItemId] = isLegacyValue ? selectedValue.split('~') : [];
+    if (isLegacyValue && (!legacyChestId || !legacyItemId)) {
       return interaction.reply({ content: 'That loot selection is invalid.', ephemeral: true });
     }
 
@@ -34,8 +36,15 @@ export default {
         return interaction.update({ content: 'This Forum post has no chest setup now.', components: [] });
       }
 
-      const chest = (post.chests || []).find(entry => entry.id === chestId);
-      const item = chest?.items?.find(entry => entry.id === itemId && entry.quantity > 0);
+      const match = (post.chests || []).flatMap(chest =>
+        (chest.items || []).map(item => ({ chest, item })),
+      ).find(({ chest, item }) => item.quantity > 0 && (
+        isLegacyValue
+          ? chest.id === legacyChestId && item.id === legacyItemId
+          : lootOptionToken(chest.id, item.id) === selectedValue
+      ));
+      const chest = match?.chest;
+      const item = match?.item;
       if (!chest || !item) {
         const panel = buildLootPanel(threadId, post);
         return interaction.update({ ...panel, content: 'That item has already been taken.\n' + panel.content });
