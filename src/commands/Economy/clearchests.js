@@ -74,7 +74,7 @@ async function fetchForumThreads(forum) {
     for (const thread of page.threads.values()) threads.set(thread.id, thread);
     const oldest = page.threads.last();
     if (!page.hasMore || !oldest || oldest.id === before) break;
-    before = oldest;
+    before = oldest.id;
     if (pageCount === 99) archivedScanFailed = true;
   }
 
