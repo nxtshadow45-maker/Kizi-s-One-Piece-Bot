@@ -55,8 +55,10 @@ export default {
     }
 
     if (action === 'inventory') {
-      if (!isStaff(interaction)) return interaction.reply({ content: 'Viewing inventories requires the Admin staff role.', ephemeral: true });
       const user = interaction.options.getUser('user') || interaction.user;
+      if (user.id !== interaction.user.id && !isStaff(interaction)) {
+        return interaction.reply({ content: 'You can view only your own inventory. Staff can view another member’s inventory.', ephemeral: true });
+      }
       const account = await getEconomyData(client, interaction.guildId, user.id);
       const items = inventoryEntries(account);
       const lines = items.map(item => '• ' + item.name + ' × ' + item.count);
