@@ -38,6 +38,7 @@ export default {
       return interaction.reply({ content: 'Choose a storage chest you own that is in your inventory.', ephemeral: true });
     }
 
+    await interaction.deferReply({ ephemeral: true });
     const originalAccount = structuredClone(account);
     let target = location;
     let createdPost = null;
@@ -84,16 +85,15 @@ export default {
         throw new Error('Could not save the Forum chest record.');
       }
 
-      return interaction.reply({
+      return interaction.editReply({
         content: 'Placed **' + chest.name + '** in Forum post <#' + target.id + '>. Use /storechest there to retrieve it.',
-        ephemeral: true,
         allowedMentions: { parse: [] },
       });
     } catch (error) {
       if (postedMessage) await postedMessage.delete().catch(() => {});
       if (createdPost) await createdPost.delete('Storage chest placement failed').catch(() => {});
       await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount).catch(() => {});
-      return interaction.reply({ content: 'The chest could not be placed and saved. Check Forum permissions and try again.', ephemeral: true });
+      return interaction.editReply({ content: 'The chest could not be placed and saved. Check Forum permissions and try again.' });
     }
   },
 };
