@@ -29,14 +29,14 @@ export default {
       .setDescription('Choose a Forum or a post inside a Forum')
       .addChannelTypes(ChannelType.GuildForum, ChannelType.PublicThread)
       .setRequired(true))
-    .addStringOption(option => option.setName('ore')
-      .setDescription('Mineral to place when using the specific ore action')
-      .setAutocomplete(true))
     .addIntegerOption(option => option.setName('quantity')
       .setDescription('Number of pieces to place (1 to 100)')
       .setMinValue(1)
       .setMaxValue(100)
-      .setRequired(true)),
+      .setRequired(true))
+    .addStringOption(option => option.setName('ore')
+      .setDescription('Mineral to place when using the specific ore action')
+      .setAutocomplete(true)),
 
   async autocomplete(interaction) {
     const focused = String(interaction.options.getFocused() || '').toLowerCase();
