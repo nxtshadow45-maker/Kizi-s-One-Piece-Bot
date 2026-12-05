@@ -79,7 +79,7 @@ export default {
     .addSubcommand(sub => sub.setName('pickup').setDescription('Pick up an item left at an RP location.')
       .addChannelOption(option => option.setName('location').setDescription('Server channel or Forum where the item was left').addChannelTypes(...DROP_LOCATION_TYPES).setRequired(true))
       .addStringOption(option => option.setName('item').setDescription('Item available at this location').setRequired(true).setAutocomplete(true))
-      .addIntegerOption(option => option.setName('amount').setDescription('How many to pick up (defaults to 1)').setMinValue(1).setMaxValue(99))),
+      .addIntegerOption(option => option.setName('amount').setDescription('How many to pick up (defaults to 1)').setMinValue(1).setMaxValue(99)))
     .addSubcommand(sub => sub.setName('give').setDescription('Give an item or Berries to another member.')
       .addUserOption(option => option.setName('user').setDescription('Member receiving the gift').setRequired(true))
       .addStringOption(option => option.setName('item').setDescription('Item to give').setAutocomplete(true))
