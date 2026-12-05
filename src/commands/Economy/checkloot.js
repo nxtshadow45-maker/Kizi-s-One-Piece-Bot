@@ -95,22 +95,6 @@ export default {
       }
     }
 
-    if (!hasChestData(post)) {
-      const siblings = findPostsInForum(loot, location.parentId)
-        .filter(([savedThreadId]) => savedThreadId !== threadId && savedThreadId !== location.id);
-      if (siblings.length === 1) {
-        const [savedThreadId, savedPost] = siblings[0];
-        return interaction.reply(buildLootPanel(savedThreadId, savedPost));
-      }
-      if (siblings.length > 1) {
-        return interaction.reply({
-          content: '**This post is empty, but other posts in this Forum have chests:**\\n' +
-            buildForumPostList(interaction.guildId, siblings),
-          allowedMentions: { parse: [] },
-        });
-      }
-    }
-
     if (!post) {
       return interaction.reply({
         content: 'There are no chests configured in **' + location.name + '**.',
