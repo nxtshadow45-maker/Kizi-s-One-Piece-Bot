@@ -148,6 +148,7 @@ export default {
         if (action === 'drop') {
           const item = findInventoryEntry(account, selectedToken);
           if (!item) return replyInventoryEphemeral(interaction, 'That item is no longer in your inventory. Select it again.');
+          if (item.metadata.kind === 'chest') return replyInventoryEphemeral(interaction, 'Use /placechest to move your owned storage chest.');
           if (amount > item.count) return replyInventoryEphemeral(interaction, 'You only have ' + item.count + ' × ' + item.name + '.');
 
           const accountBefore = JSON.parse(JSON.stringify(account));
@@ -269,6 +270,7 @@ export default {
 
       const item = findInventoryEntry(account, itemToken);
       if (!item) return interaction.reply({ content: 'That item is no longer in your inventory. Select it again from the item list.', ephemeral: true });
+      if (item.metadata.kind === 'chest') return interaction.reply({ content: 'Owned storage chests cannot be gifted. Use /placechest or /storechest.', ephemeral: true });
       const recipientAccount = await getEconomyData(client, guildId, recipient.id);
       if (!removeInventoryCount(account, item.key, amount)) {
         return interaction.reply({ content: 'You do not have that many **' + item.name + '**.', ephemeral: true });
@@ -287,6 +289,7 @@ export default {
 
     const item = findInventoryEntry(account, interaction.options.getString('item'));
     if (!item) return interaction.reply({ content: 'That item is no longer in your inventory. Select it again from the item list.', ephemeral: true });
+    if (item.metadata.kind === 'chest') return interaction.reply({ content: 'Owned storage chests cannot be equipped or consumed. Use /placechest or /storechest.', ephemeral: true });
 
     if (action === 'equip') {
       if (account.heldItem?.key) {
