@@ -1,6 +1,6 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import { randomUUID } from 'node:crypto';
-import { isStaff } from '../../services/berryRpg.js';
+import { isConfiguredOwner } from '../../services/berryRpg.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
 import { MINING_MINERALS, MINING_RARITY_LABELS } from '../../services/miningCatalogue.js';
 import { findMineral, getMiningDeposits, rollPickOre, saveMiningDeposits } from '../../services/miningSystem.js';
@@ -20,7 +20,7 @@ function valueLabel(mineral) {
 export default {
   data: new SlashCommandBuilder()
     .setName('pickore')
-    .setDescription('Place a mineral deposit in a Forum post (Admin role required).')
+    .setDescription('Place a mineral deposit in a Forum post (owner only).')
     .addStringOption(option => option.setName('action')
       .setDescription('Choose a specific ore or generate one from a rarity pool')
       .addChoices(...actions)
@@ -39,6 +39,7 @@ export default {
       .setAutocomplete(true)),
 
   async autocomplete(interaction) {
+    if (!isConfiguredOwner(interaction)) return interaction.respond([]);
     const focused = String(interaction.options.getFocused() || '').toLowerCase();
     return interaction.respond(MINING_MINERALS
       .filter(mineral => mineral.name.toLowerCase().includes(focused))
@@ -50,7 +51,7 @@ export default {
   },
 
   async execute(interaction, _config, client) {
-    if (!isStaff(interaction)) return interaction.reply({ content: 'This command requires the Admin role.', ephemeral: true });
+    if (!isConfiguredOwner(interaction)) return interaction.reply({ content: 'Only the configured bot owner can use /pickore.', ephemeral: true });
     const location = interaction.options.getChannel('location');
     if (!location || location.guildId !== interaction.guildId
       || (location.type !== ChannelType.GuildForum && !await isForumPost(location))) {
