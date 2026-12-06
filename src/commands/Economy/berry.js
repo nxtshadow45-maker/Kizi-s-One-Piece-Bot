@@ -1,6 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { formatCurrency, getEconomyData } from '../../utils/economy.js';
-import { adjustBerries, isStaff } from '../../services/berryRpg.js';
+import { adjustBerries, isConfiguredOwner, isStaff } from '../../services/berryRpg.js';
 import { inventoryEntries } from '../../services/berryInventory.js';
 import {
   buildLeaderboardPayload,
@@ -17,7 +17,7 @@ export default {
     .addSubcommand(sub => sub.setName('balance').setDescription('Check your or another member’s Berries.')
       .addUserOption(option => option.setName('user').setDescription('Member to check')))
     .addSubcommand(sub => sub.setName('leaderboard').setDescription('Show the richest characters in this server.'))
-    .addSubcommand(sub => sub.setName('give').setDescription('Give a member Berries (staff only).')
+    .addSubcommand(sub => sub.setName('give').setDescription('Give a member Berries (owner only).')
       .addUserOption(option => option.setName('user').setDescription('Member receiving Berries').setRequired(true))
       .addIntegerOption(option => option.setName('amount').setDescription('Whole number of Berries').setMinValue(1).setRequired(true)))
     .addSubcommand(sub => sub.setName('inventory').setDescription('See items in a member’s inventory.')
@@ -67,8 +67,8 @@ export default {
       return interaction.reply({ content: '🎒 **' + user.username + '’s inventory**\n' + text, ephemeral: true });
     }
 
-    if (!isStaff(interaction)) {
-      return interaction.reply({ content: 'This command requires the Admin role.', ephemeral: true });
+    if (!isConfiguredOwner(interaction)) {
+      return interaction.reply({ content: 'Only the configured bot owner can use /berry give.', ephemeral: true });
     }
 
     const user = interaction.options.getUser('user');
