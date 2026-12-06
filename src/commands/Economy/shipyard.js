@@ -286,9 +286,13 @@ export default {
         const balanceNote = action === 'buy'
           ? '\nRemaining wallet: ' + formatCurrency(newBalance)
           : '';
+        const title = action === 'buy' ? 'Ship purchased!' : 'Ship granted!';
+        const grantUseNote = action === 'grant'
+          ? ' They can view it with /boat fleet and select it in /boat start.'
+          : '';
         return replyAfterDefer(interaction,
-          '⚓ **Ship purchased!**\n' + recipient.toString() + ' now owns ' +
-          formatShip(boat) + costText + '.' + nameNote + priceNote + balanceNote,
+          '⚓ **' + title + '**\n' + recipient.toString() + ' now owns ' +
+          formatShip(boat) + costText + '.' + nameNote + priceNote + balanceNote + grantUseNote,
         );
       } catch (error) {
         let rollbackFailed = false;
