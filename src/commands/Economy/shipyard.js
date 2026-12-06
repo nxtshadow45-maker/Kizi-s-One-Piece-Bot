@@ -341,7 +341,7 @@ export default {
     try {
       const boats = await getBoats(client, guildId, interaction.user.id);
       const boatId = interaction.options.getString('boat');
-      const index = boats.findIndex(boat => boat.id === boatId || boat.name === boatId);
+      const index = boats.findIndex(boat => String(boat.id) === boatId || String(boat.name || '').toLowerCase() === String(boatId).toLowerCase());
       if (index < 0) {
         return replyAfterDefer(interaction, 'That ship is not in your current fleet. Run /boat fleet to see your saved ships, then try again.');
       }
