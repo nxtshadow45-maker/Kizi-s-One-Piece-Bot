@@ -176,7 +176,7 @@ export default {
         const payment = Number(boat.price) > 0 ? 'Purchased for ' + formatCurrency(boat.price) : 'Granted to your fleet';
         return '• ' + formatShip(boat) +
           '\n  ' + speed.toFixed(2) + '× base speed • about ' + travelSeconds +
-          ' seconds per configured route • ' + payment;
+          ' seconds per island trip • ' + payment;
       });
       return replyAfterDefer(interaction, '🚢 **Your Fleet**\n' + entries.join('\n'));
     }

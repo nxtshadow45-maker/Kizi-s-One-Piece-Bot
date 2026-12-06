@@ -4,20 +4,28 @@ const boatsKey = (guildId, userId) => 'berry:boats:' + guildId + ':' + userId;
 
 export const CUSTOM_SHIP_PRICE_MIN = 200000000;
 export const CUSTOM_SHIP_PRICE_MAX = 2000000000;
-export const MAX_TRAVEL_DURATION_MS = 240000;
+export const MAX_TRAVEL_DURATION_MS = 20 * 60 * 1000;
+export const FASTEST_ISLAND_TRAVEL_MINUTES = 3;
+
+// Minutes per island trip for each ship class and quality.
+export const SHIP_TRAVEL_MINUTES = {
+  caravel: { standard: 13, fast: 11, special: 10 },
+  brigantine: { standard: 9, fast: 8, special: 6 },
+  custom: { standard: 5, fast: 4, special: 3 },
+};
 
 // Class and quality data are the single source for catalog prices and travel performance.
 export const SHIP_CLASSES = {
-  caravel: { label: 'Caravel', basePrice: 10000000, classSpeed: 1, travelTimeMultiplier: 1 },
-  brigantine: { label: 'Brigantine', basePrice: 50000000, classSpeed: 0.9, travelTimeMultiplier: 0.9 },
-  custom: { label: 'Advanced / Custom Ship', basePrice: CUSTOM_SHIP_PRICE_MIN, classSpeed: 0.8, travelTimeMultiplier: 0.8 },
+  caravel: { label: 'Caravel', basePrice: 10000000 },
+  brigantine: { label: 'Brigantine', basePrice: 50000000 },
+  custom: { label: 'Advanced / Custom Ship', basePrice: CUSTOM_SHIP_PRICE_MIN },
 };
 
 export const SHIP_QUALITIES = {
-  standard: { label: 'Standard', travelSpeed: 1, travelTimeMultiplier: 1, priceMultiplier: 1 },
-  fast: { label: 'Fast', travelSpeed: 0.75, travelTimeMultiplier: 0.72, priceMultiplier: 1.5 },
-  damaged: { label: 'Damaged', travelSpeed: 1.25, travelTimeMultiplier: 1.3, priceMultiplier: 0.5 },
-  special: { label: 'Special Vessel', travelSpeed: 0.5, travelTimeMultiplier: 0.5, priceMultiplier: 3 },
+  standard: { label: 'Standard', priceMultiplier: 1 },
+  fast: { label: 'Fast', priceMultiplier: 1.5 },
+  damaged: { label: 'Damaged', priceMultiplier: 0.5 },
+  special: { label: 'Special Vessel', priceMultiplier: 3 },
 };
 
 export async function getBoats(client, guildId, userId) {
@@ -54,22 +62,25 @@ export function priceBoat(shipClass, quality, customPrice = null) {
   return price;
 }
 
+export function getShipTravelDurationMinutes(boat) {
+  const shipClass = SHIP_CLASSES[boat?.shipClass] ? boat.shipClass : 'custom';
+  const quality = SHIP_QUALITIES[boat?.quality] ? boat.quality : 'standard';
+  const standardMinutes = SHIP_TRAVEL_MINUTES[shipClass].standard;
+
+  if (quality === 'damaged') return Math.ceil(standardMinutes * 1.3);
+  return SHIP_TRAVEL_MINUTES[shipClass][quality] ?? standardMinutes;
+}
+
 export function getShipTravelTimeMultiplier(boat) {
-  const ship = SHIP_CLASSES[boat?.shipClass] || SHIP_CLASSES.caravel;
-  const quality = SHIP_QUALITIES[boat?.quality] || SHIP_QUALITIES.standard;
-  return ship.travelTimeMultiplier * quality.travelTimeMultiplier;
+  return getShipTravelDurationMinutes(boat) / FASTEST_ISLAND_TRAVEL_MINUTES;
 }
 
 export function getShipSpeedMultiplier(boat) {
-  return 1 / getShipTravelTimeMultiplier(boat);
+  return FASTEST_ISLAND_TRAVEL_MINUTES / getShipTravelDurationMinutes(boat);
 }
 
-export function calculateTravelDuration(baseMinutes, boat) {
-  const requestedMinutes = Number(baseMinutes);
-  const safeMinutes = Number.isFinite(requestedMinutes) ? requestedMinutes : 3;
-  const baseMs = Math.min(180000, Math.max(60000, Math.round(safeMinutes * 60000)));
-  const timeMultiplier = getShipTravelTimeMultiplier(boat);
-  return Math.max(15000, Math.min(MAX_TRAVEL_DURATION_MS, Math.round(baseMs * timeMultiplier)));
+export function calculateTravelDuration(_baseMinutes, boat) {
+  return Math.min(MAX_TRAVEL_DURATION_MS, getShipTravelDurationMinutes(boat) * 60000);
 }
 
 export function createBoat({ name, shipClass, quality, price = 0 }) {
