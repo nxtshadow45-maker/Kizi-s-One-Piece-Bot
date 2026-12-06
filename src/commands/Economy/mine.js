@@ -86,7 +86,7 @@ export default {
       if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
         return interaction.editReply({ content: 'I could not save your mining find. Nothing was taken from the location.' });
       }
-      if (minedFromCache && !await saveMiningDeposits(client, interaction.guildId, location.id, depositsAfter)) {
+      if (!await saveMiningDeposits(client, interaction.guildId, location.id, depositsAfter)) {
         await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
         return interaction.editReply({ content: 'I could not update the ore deposit, so your inventory was restored.' });
       }
