@@ -1,5 +1,4 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
-import { isStaff } from '../../services/berryRpg.js';
 
 function canUseTextChannel(channel) {
   return Boolean(channel && channel.guildId && !channel.isDMBased?.()
@@ -16,7 +15,6 @@ export default {
     .addChannelOption(option => option.setName('source').setDescription('Choose the source channel, Forum, or thread (defaults to here)')),
 
   async execute(interaction, config, client) {
-    if (!isStaff(interaction)) return interaction.reply({ content: 'This command requires the Admin role.', ephemeral: true });
     const key = 'berry:calls:' + interaction.guildId;
     const storedLinks = await client.db.get(key, []);
     const links = Array.isArray(storedLinks) ? storedLinks : [];
