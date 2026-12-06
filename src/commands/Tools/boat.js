@@ -45,7 +45,7 @@ function formatDuration(durationMs) {
 function formatShipTrip(boat, baseMinutes) {
   const speed = getShipSpeedMultiplier(boat);
   const duration = calculateTravelDuration(baseMinutes, boat);
-  return formatShip(boat) + ' — ' + speed.toFixed(2) + '× base speed, about ' + formatDuration(duration);
+  return formatShip(boat) + ' — ' + speed.toFixed(2) + '× fastest-ship speed, about ' + formatDuration(duration);
 }
 
 async function replyAfterDefer(interaction, content) {
@@ -317,13 +317,13 @@ export default {
       }
       return replyAfterDefer(interaction,
         'Your Sailing Seas post was created. ' + formatShip(boat) +
-        ' will travel at ' + getShipSpeedMultiplier(boat).toFixed(2) + '× base speed after staff confirms.',
+        ' will travel at ' + getShipSpeedMultiplier(boat).toFixed(2) + '× fastest-ship speed after staff confirms.',
       );
     }
 
     return replyAfterDefer(interaction,
       'Your Sailing Seas post was created in **' + forum.name + '**. ' + formatShip(boat) +
-      ' is sailing at ' + getShipSpeedMultiplier(boat).toFixed(2) + '× base speed. Estimated trip: ' +
+      ' is sailing at ' + getShipSpeedMultiplier(boat).toFixed(2) + '× fastest-ship speed. Estimated trip: ' +
       formatDuration(durationMs) + '.',
     );
   },
