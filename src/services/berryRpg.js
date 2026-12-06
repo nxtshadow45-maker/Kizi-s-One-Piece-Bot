@@ -46,6 +46,12 @@ export async function loadJourneyConfig(client, guildId) {
   return config;
 }
 
+export const RESTRICTED_OWNER_ID = '1180710788902703114';
+
+export function isConfiguredOwner(interaction) {
+  return interaction.user?.id === RESTRICTED_OWNER_ID;
+}
+
 const ADMIN_ROLE_ID = '1569144564135235704';
 
 export function isStaff(interaction) {

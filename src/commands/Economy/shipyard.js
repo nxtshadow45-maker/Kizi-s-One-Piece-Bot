@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { formatCurrency } from '../../utils/economy.js';
-import { adjustBerries, isStaff, loadJourneyConfig } from '../../services/berryRpg.js';
+import { adjustBerries, isConfiguredOwner, loadJourneyConfig } from '../../services/berryRpg.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import {
   calculateTravelDuration,
@@ -134,7 +134,7 @@ export default {
       subcommand.setName('buy').setDescription('Buy a ship with Berries'),
     ))
     .addSubcommand(subcommand => addPurchaseOptions(
-      subcommand.setName('grant').setDescription('Grant a ship to a member (Admin)'),
+      subcommand.setName('grant').setDescription('Grant a ship to a member (owner only)'),
       true,
     ))
     .addSubcommand(subcommand => subcommand
@@ -180,9 +180,9 @@ export default {
     }
 
     const action = interaction.options.getSubcommand();
-    if (action === 'grant' && !isStaff(interaction)) {
+    if (action === 'grant' && !isConfiguredOwner(interaction)) {
       return interaction.reply({
-        content: 'This command requires the Admin role.',
+        content: 'Only the configured bot owner can use /shipyard grant.',
         flags: MessageFlags.Ephemeral,
       });
     }
