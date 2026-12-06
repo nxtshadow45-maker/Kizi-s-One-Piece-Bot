@@ -163,9 +163,12 @@ export default {
     const boats = await getBoats(client, interaction.guildId, interaction.user.id);
     const query = String(focused.value || '').toLowerCase();
     return interaction.respond(boats
-      .filter(boat => String(boat.name || '').toLowerCase().includes(query) || boat.id.startsWith(query))
+      .filter(boat => [boat.name, boat.shipClass, boat.quality, formatShip(boat)]
+        .filter(Boolean).join(' ').toLowerCase().includes(query)
+        || String(boat.id || '').toLowerCase().startsWith(query))
+      .sort((first, second) => Number(second.createdAt || 0) - Number(first.createdAt || 0))
       .slice(0, 25)
-      .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: boat.id })));
+      .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: String(boat.id) })));
   },
 
   async execute(interaction, _config, client) {
