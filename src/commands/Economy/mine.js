@@ -2,24 +2,13 @@ import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import { getEconomyData, setEconomyData, formatCurrency } from '../../utils/economy.js';
 import { addInventoryCount } from '../../services/berryInventory.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
-import { getMiningDeposits, rollMineral, saveMiningDeposits } from '../../services/miningSystem.js';
+import { getMiningDeposits, saveMiningDeposits } from '../../services/miningSystem.js';
 
 const MINE_COOLDOWN = 60 * 60 * 1000;
 const activeMiners = new Set();
 
 function itemKey(name) {
   return 'mineral_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-}
-
-async function publishMineResult(location, payload, user) {
-  if (location.type === ChannelType.GuildForum) {
-    return location.threads.create({
-      name: ('Mining find — ' + user.username + ' — ' + Date.now()).slice(0, 100),
-      message: payload,
-      reason: 'Publish a mining result in the selected Forum',
-    });
-  }
-  return location.send(payload);
 }
 
 export default {
@@ -57,6 +46,18 @@ export default {
 
     try {
       await interaction.deferReply({ ephemeral: true });
+      const depositsBefore = await getMiningDeposits(client, interaction.guildId, location.id);
+      const depositsAfter = structuredClone(depositsBefore);
+      const availableIndex = depositsAfter.findIndex(entry =>
+        entry && Number.isSafeInteger(Number(entry.quantity)) && Number(entry.quantity) > 0
+        && entry.mineral && typeof entry.mineral.name === 'string',
+      );
+      if (availableIndex < 0) {
+        return interaction.editReply({
+          content: 'No ores were found here. An Admin must place an ore deposit with /pickore in this Forum post first.',
+        });
+      }
+
       const now = Date.now();
       const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
       const remaining = (account.lastMine || 0) + MINE_COOLDOWN - now;
@@ -68,19 +69,9 @@ export default {
       }
 
       const originalAccount = structuredClone(account);
-      const depositsBefore = await getMiningDeposits(client, interaction.guildId, location.id);
-      const depositsAfter = structuredClone(depositsBefore);
-      let mineral;
-      let minedFromCache = false;
-      const availableIndex = depositsAfter.findIndex(entry => entry.quantity > 0);
-      if (availableIndex >= 0) {
-        mineral = { ...depositsAfter[availableIndex].mineral };
-        depositsAfter[availableIndex].quantity -= 1;
-        if (depositsAfter[availableIndex].quantity <= 0) depositsAfter.splice(availableIndex, 1);
-        minedFromCache = true;
-      } else {
-        mineral = rollMineral();
-      }
+      const mineral = { ...depositsAfter[availableIndex].mineral };
+      depositsAfter[availableIndex].quantity = Number(depositsAfter[availableIndex].quantity) - 1;
+      if (depositsAfter[availableIndex].quantity <= 0) depositsAfter.splice(availableIndex, 1);
 
       addInventoryCount(account, itemKey(mineral.name), 1, mineral.name, {
         kind: 'mineral',
@@ -95,35 +86,15 @@ export default {
       if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
         return interaction.editReply({ content: 'I could not save your mining find. Nothing was taken from the location.' });
       }
-      if (minedFromCache && !await saveMiningDeposits(client, interaction.guildId, location.id, depositsAfter)) {
+      if (!await saveMiningDeposits(client, interaction.guildId, location.id, depositsAfter)) {
         await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
         return interaction.editReply({ content: 'I could not update the ore deposit, so your inventory was restored.' });
       }
 
       const value = Number.isSafeInteger(mineral.value) ? formatCurrency(mineral.value) : (mineral.valueText || 'Value not supplied');
-      const payload = {
-        content: '⛏️ ' + interaction.user.toString() + ' found **' + mineral.name + '** (' + mineral.rarity.replaceAll('_', ' ') + ').\n'
-          + 'Category: ' + mineral.category + ' · Value: **' + value + '**'
-          + (minedFromCache ? '\nThis ore came from the staff-placed deposit.' : ''),
-        allowedMentions: { users: [interaction.user.id], parse: [] },
-      };
-      let posted;
-      try {
-        posted = await publishMineResult(location, payload, interaction.user);
-      } catch (error) {
-        await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
-        if (minedFromCache) await saveMiningDeposits(client, interaction.guildId, location.id, depositsBefore).catch(() => {});
-        return interaction.editReply({ content: 'I could not post the mining result. Your inventory and the ore deposit were restored where storage allowed it.' });
-      }
-
-      const resultLocation = posted?.isThread?.() ? posted : location;
-      const link = resultLocation?.id
-        ? 'https://discord.com/channels/' + interaction.guildId + '/' + resultLocation.id
-        : '';
       return interaction.editReply({
-        content: 'You mined **' + mineral.name + '** and added it to inventory view.\n'
-          + 'Rarity: **' + mineral.rarity.replaceAll('_', ' ') + '** · Category: **' + mineral.category + '** · Value: **' + value + '**'
-          + (link ? '\nResult: ' + link : ''),
+        content: '⛏️ You mined **' + mineral.name + '** from the staff-placed deposit and added it to inventory view.\\n'
+          + 'Rarity: **' + mineral.rarity.replaceAll('_', ' ') + '** · Category: **' + mineral.category + '** · Value: **' + value + '**',
       });
     } finally {
       activeMiners.delete(lockKey);
