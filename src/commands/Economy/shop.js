@@ -248,7 +248,6 @@ export default {
       const shopsBefore = structuredClone(currentShops);
       const shopsAfter = structuredClone(currentShops);
       const shopAfter = shopsAfter[currentShopKey];
-      const accountBefore = structuredClone(account);
       const accountAfter = structuredClone(account);
       accountAfter.wallet = wallet - total;
       accountAfter.inventory ||= {};
