@@ -32,7 +32,9 @@ export async function getBoats(client, guildId, userId) {
   const boats = await client.db.get(boatsKey(guildId, userId), []);
   if (Array.isArray(boats)) return boats.filter(boat => boat && typeof boat === 'object');
   if (boats && typeof boats === 'object') {
-    return Object.values(boats).filter(boat => boat && typeof boat === 'object');
+    return Object.entries(boats)
+      .filter(([, boat]) => boat && typeof boat === 'object')
+      .map(([storedId, boat]) => ({ ...boat, id: String(boat.id || storedId) }));
   }
   return [];
 }
