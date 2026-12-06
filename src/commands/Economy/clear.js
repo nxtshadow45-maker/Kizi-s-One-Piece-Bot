@@ -79,12 +79,11 @@ export default {
       const note = messages.failed
         ? ' Some ore messages could not be deleted; check my message permissions.'
         : '';
-      const clearedCount = oreUnits || messages.deleted;
-      if (clearedCount === 0 && messages.deleted === 0) {
+      if (oreUnits === 0 && messages.deleted === 0) {
         return interaction.editReply({ content: 'There were no ore deposits in that Forum post.' });
       }
       return interaction.editReply({
-        content: 'Cleared **' + clearedCount + '** ore unit(s) from <#' + location.id + '> and deleted **'
+        content: 'Cleared **' + oreUnits + '** ore unit(s) from <#' + location.id + '> and deleted **'
           + messages.deleted + '** ore message(s).' + note,
         allowedMentions: { parse: [] },
       });
