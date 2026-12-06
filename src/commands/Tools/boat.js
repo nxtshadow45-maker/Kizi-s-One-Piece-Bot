@@ -110,9 +110,12 @@ export default {
     const query = String(focused.value || '').toLowerCase();
     const boats = await getBoats(client, interaction.guildId, interaction.user.id);
     return interaction.respond(boats
-      .filter(boat => String(boat.name || '').toLowerCase().includes(query))
+      .filter(boat => [boat.name, boat.shipClass, boat.quality, formatShip(boat)]
+        .filter(Boolean).join(' ').toLowerCase().includes(query)
+        || String(boat.id || '').toLowerCase().startsWith(query))
+      .sort((first, second) => Number(second.createdAt || 0) - Number(first.createdAt || 0))
       .slice(0, 25)
-      .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: boat.id })));
+      .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: String(boat.id) })));
   },
 
   async execute(interaction, _config, client) {
@@ -241,7 +244,8 @@ export default {
     }
 
     const boats = await getBoats(client, guildId, interaction.user.id);
-    const boat = boats.find(item => item.id === boatId);
+    const boat = boats.find(item => String(item.id) === boatId)
+      || boats.find(item => String(item.name || '').toLowerCase() === String(boatId).toLowerCase());
     if (!boat) {
       return replyAfterDefer(interaction, 'You do not own that ship. Use /shipyard buy to get a ship, or /boat fleet to view your fleet.');
     }

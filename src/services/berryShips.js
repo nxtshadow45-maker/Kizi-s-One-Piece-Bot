@@ -30,11 +30,18 @@ export const SHIP_QUALITIES = {
 
 export async function getBoats(client, guildId, userId) {
   const boats = await client.db.get(boatsKey(guildId, userId), []);
-  return Array.isArray(boats) ? boats : [];
+  if (Array.isArray(boats)) return boats.filter(boat => boat && typeof boat === 'object');
+  if (boats && typeof boats === 'object') {
+    return Object.entries(boats)
+      .filter(([, boat]) => boat && typeof boat === 'object')
+      .map(([storedId, boat]) => ({ ...boat, id: String(boat.id || storedId) }));
+  }
+  return [];
 }
 
 export async function saveBoats(client, guildId, userId, boats) {
-  await client.db.set(boatsKey(guildId, userId), boats);
+  const saved = await client.db.set(boatsKey(guildId, userId), boats);
+  if (saved !== true) throw new Error('Could not persist the member’s ship fleet.');
   return boats;
 }
 
