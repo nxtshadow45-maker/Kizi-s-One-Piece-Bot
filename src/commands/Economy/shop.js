@@ -220,11 +220,12 @@ export default {
           unavailableItems.set(selectionKey, existing);
           continue;
         }
-        if (!Number.isSafeInteger(item.stock) || item.stock < 1) {
+        const availableStock = Number(item.stock);
+        if (!Number.isSafeInteger(availableStock) || availableStock < 1) {
           const existing = unavailableItems.get(selectionKey) || {
             name: item.name,
             requested: 0,
-            available: Number.isSafeInteger(item.stock) ? Math.max(0, item.stock) : null,
+            available: Number.isSafeInteger(availableStock) ? Math.max(0, availableStock) : null,
             missing: false,
           };
           existing.requested += selection.amount;
@@ -238,7 +239,7 @@ export default {
           name: item.name,
           quantity,
           unitPrice: Number(item.price),
-          stock: item.stock,
+          stock: availableStock,
         });
       }
 
@@ -253,26 +254,24 @@ export default {
         }
       }
 
-      if (unavailableItems.size > 0) {
-        const details = [
-          ...[...requestedByName.values()].filter(item => item.quantity <= item.stock).map(item =>
-            '• **' + item.name + '** — ready (' + item.quantity + ' requested, ' + item.stock + ' in stock)'
-          ),
-          ...[...unavailableItems.values()].map(item => item.missing
-            ? '• **' + item.name + '** — no longer listed (requested ' + item.requested + ')'
-            : item.available === null
-              ? '• **' + item.name + '** — stock could not be verified (requested ' + item.requested + ')'
-              : '• **' + item.name + '** — requested ' + item.requested + ', only ' + item.available + ' in stock'
-          ),
-        ].join('\n');
+      const unavailableDetails = [...unavailableItems.values()].map(item => item.missing
+        ? '• **' + item.name + '** — not listed in this shop (requested ' + item.requested + ')'
+        : item.available === null
+          ? '• **' + item.name + '** — stock could not be verified (requested ' + item.requested + ')'
+          : '• **' + item.name + '** — requested ' + item.requested + ', only ' + item.available + ' in stock'
+      );
+      const purchaseLines = [...requestedByName.values()]
+        .filter(item => item.quantity <= item.stock);
+
+      if (purchaseLines.length === 0) {
         return interaction.reply({
-          content: 'I could not complete this bundle. Nothing was bought or charged.\n' + details
-            + '\nRemove unavailable items or lower their amounts, then try again.',
+          content: 'No items were available to buy, so nothing was charged.\\n'
+            + unavailableDetails.join('\\n')
+            + '\\nCheck the shop name and available stock, then try again.',
           ephemeral: true,
         });
       }
 
-      const purchaseLines = [...requestedByName.values()];
       let total = 0;
       for (const line of purchaseLines) {
         if (!Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0) {
@@ -343,9 +342,13 @@ export default {
       const summary = purchaseLines.map(line =>
         '**' + line.quantity + ' × ' + line.name + '** (' + formatCurrency(line.unitPrice * line.quantity) + ')',
       ).join(', ');
+      const unavailableNote = unavailableDetails.length
+        ? '\\nNot purchased:\\n' + unavailableDetails.join('\\n')
+        : '';
       return interaction.reply({
         content: '✅ Bought ' + summary + '. Total: **' + formatCurrency(total)
-          + '**. Remaining balance: **' + formatCurrency(accountAfter.wallet) + '**.',
+          + '**. Remaining balance: **' + formatCurrency(accountAfter.wallet) + '**.'
+          + unavailableNote,
         ephemeral: true,
       });
     } catch (error) {
