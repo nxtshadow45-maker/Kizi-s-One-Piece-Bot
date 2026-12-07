@@ -255,7 +255,7 @@ export default {
 
       if (unavailableItems.size > 0) {
         const details = [
-          ...[...requestedByName.values()].map(item =>
+          ...[...requestedByName.values()].filter(item => item.quantity <= item.stock).map(item =>
             '• **' + item.name + '** — ready (' + item.quantity + ' requested, ' + item.stock + ' in stock)'
           ),
           ...[...unavailableItems.values()].map(item => item.missing
