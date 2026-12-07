@@ -139,7 +139,7 @@ async function confirmAction(interaction, summary, action) {
   }
 }
 
-async function persistConfiguration(client, guild, existing, sourceInput, destinationType, target, name, parent) {
+async function persistConfiguration(client, guild, existing, sourceInput, destinationType, target, name, parent, enabled) {
   let created = null;
   try {
     const source = sourceInput
@@ -175,6 +175,7 @@ async function persistConfiguration(client, guild, existing, sourceInput, destin
     }
 
     const updated = buildPassage(source, destination, existing);
+    if (enabled !== null && enabled !== undefined) updated.enabled = enabled;
     const passages = await loadPassages(client, guild.id);
     const index = existing ? passages.findIndex(passage => passage.id === existing.id) : -1;
     if (index >= 0) passages[index] = updated;
@@ -331,10 +332,8 @@ export default {
           const latest = await loadPassages(client, interaction.guildId);
           const current = existing ? findPassage(latest, passageId) : null;
           if (existing && !current) throw new Error('That Secret Passage no longer exists.');
-          const selectedType = destinationType || (target ? undefined : current?.destinationType);
-          let destinationTarget = target;
-          let typeForSave = selectedType;
-          if (!selectedType && target) {
+          let typeForSave = destinationType || undefined;
+          if (!typeForSave && target) {
             const descriptor = await destinationDescriptor(target, interaction.guild);
             typeForSave = descriptor.destinationType === 'Private category' ? 'private_category'
               : descriptor.destinationType === 'Private Forum' ? 'private_forum'
@@ -346,20 +345,11 @@ export default {
             current,
             sourceInput,
             typeForSave,
-            destinationTarget,
+            target,
             name,
             parent,
+            enabledInput,
           );
-          if (enabledInput !== null && enabledInput !== undefined) result.updated.enabled = enabledInput;
-          if (!await savePassages(client, interaction.guildId, await loadPassages(client, interaction.guildId).then(saved => {
-            const index = saved.findIndex(item => item.id === result.updated.id);
-            if (index >= 0) saved[index] = result.updated;
-            else saved.push(result.updated);
-            return saved;
-          }))) {
-            if (result.created) await result.created.delete('Secret Passage settings could not be saved').catch(() => {});
-            throw new Error('The passage could not be saved.');
-          }
           return (action === 'add' ? 'Created' : 'Updated') + ' Secret Passage **' + result.updated.sourceName + ' → ' + result.updated.destinationName + '**.';
         });
       }
