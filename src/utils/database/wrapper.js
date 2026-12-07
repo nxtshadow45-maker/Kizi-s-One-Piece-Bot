@@ -80,6 +80,16 @@ class DatabaseWrapper {
         return null;
     }
 
+    async withTransaction(callback) {
+        if (!this.db || this.useFallback) {
+            throw new Error('Persistent PostgreSQL is unavailable for transactional operations');
+        }
+        if (typeof this.db.withTransaction !== 'function') {
+            throw new Error('PostgreSQL transactions are unavailable');
+        }
+        return this.db.withTransaction(callback);
+    }
+
     async getStrict(key, defaultValue = null) {
         if (!this.db || this.useFallback) {
             throw new Error('Persistent PostgreSQL is unavailable for strict data reads');
