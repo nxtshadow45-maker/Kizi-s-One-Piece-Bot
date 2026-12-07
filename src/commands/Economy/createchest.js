@@ -17,7 +17,7 @@ export default {
   async execute(interaction, _config, client) {
     await interaction.deferReply({ ephemeral: true });
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
-    if (ensureOwnedChests(account).length >= MAX_OWNED_CHESTS) {
+    if (ensureOwnedChests(account, interaction.user.id).length >= MAX_OWNED_CHESTS) {
       return interaction.editReply({ content: 'You can own up to ' + MAX_OWNED_CHESTS + ' storage chests.' });
     }
 
