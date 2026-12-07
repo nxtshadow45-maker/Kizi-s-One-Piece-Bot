@@ -1,7 +1,7 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
-import { addChestToInventory, ensureOwnedChests, findOwnedChest, getPlacedChests, removeChestFromInventory, savePlacedChests } from '../../services/playerChests.js';
+import { addChestToInventory, ensureOwnedChests, findOwnedChest, getPlacedChests, ownedChestChoiceName, removeChestFromInventory, savePlacedChests } from '../../services/playerChests.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -19,10 +19,10 @@ export default {
   async autocomplete(interaction, client) {
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     const query = String(interaction.options.getFocused() || '').toLowerCase();
-    return interaction.respond(ensureOwnedChests(account)
+    return interaction.respond(ensureOwnedChests(account, interaction.user.id)
       .filter(chest => chest.status === 'inventory' && chest.name.toLowerCase().includes(query))
       .slice(0, 25)
-      .map(chest => ({ name: chest.name.slice(0, 100), value: chest.id })));
+      .map(chest => ({ name: ownedChestChoiceName(chest), value: chest.id })));
   },
 
   async execute(interaction, _config, client) {
@@ -33,7 +33,7 @@ export default {
     }
 
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
-    const chest = findOwnedChest(account, interaction.options.getString('chest'));
+    const chest = findOwnedChest(account, interaction.options.getString('chest'), interaction.user.id);
     if (!chest || chest.ownerId !== interaction.user.id || chest.status !== 'inventory') {
       return interaction.reply({ content: 'Choose a storage chest you own that is in your inventory.', ephemeral: true });
     }
