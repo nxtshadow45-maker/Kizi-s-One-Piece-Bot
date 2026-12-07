@@ -29,7 +29,17 @@ export function ensureOwnedChests(account, ownerId = null) {
       : '');
     if (!chestId || knownIds.has(chestId)) continue;
 
-    chests.push({
+    const savedChest = metadata?.chestRecord?.id === chestId ? structuredClone(metadata.chestRecord) : null;
+    chests.push(savedChest ? {
+      ...savedChest,
+      id: chestId,
+      ownerId: savedChest.ownerId || ownerId,
+      status: 'inventory',
+      contents: Array.isArray(savedChest.contents) ? savedChest.contents : [],
+      locationId: null,
+      messageId: null,
+      recoveredFromInventory: true,
+    } : {
       id: chestId,
       name: inventoryChestName(metadata),
       ownerId,
@@ -76,6 +86,28 @@ export function createOwnedChest(account, name, ownerId = null) {
   return chest;
 }
 
+export function syncChestInventoryRecord(account, chest) {
+  const key = chestInventoryKey(chest.id);
+  if (Number(account.inventory?.[key] || 0) < 1 || !account.inventoryMeta?.[key]) return false;
+  account.inventoryMeta[key].chestRecord = structuredClone(chest);
+  return true;
+}
+
+export function restorePlacedChest(account, chestData, ownerId) {
+  if (!chestData?.id) return null;
+  const chests = ensureOwnedChests(account, ownerId);
+  const existing = chests.find(chest => chest.id === chestData.id);
+  if (existing) return existing;
+  const restored = {
+    ...structuredClone(chestData),
+    ownerId: ownerId || chestData.ownerId || null,
+    status: 'placed',
+    contents: Array.isArray(chestData.contents) ? chestData.contents : [],
+  };
+  chests.push(restored);
+  return restored;
+}
+
 export function addChestToInventory(account, chest) {
   chest.status = 'inventory';
   chest.locationId = null;
@@ -85,6 +117,7 @@ export function addChestToInventory(account, chest) {
     source: 'player_storage',
     chestId: chest.id,
   });
+  syncChestInventoryRecord(account, chest);
   return chest;
 }
 
