@@ -49,6 +49,9 @@ export async function sourceDescriptor(channel, guild) {
 }
 
 function everyoneDeniedView(channel) {
+  const everyone = channel?.guild?.roles?.everyone;
+  const effective = everyone ? channel.permissionsFor?.(everyone) : null;
+  if (effective) return !effective.has(PermissionFlagsBits.ViewChannel);
   const overwrite = channel?.permissionOverwrites?.cache?.get(channel.guildId);
   return Boolean(overwrite?.deny?.has(PermissionFlagsBits.ViewChannel));
 }
