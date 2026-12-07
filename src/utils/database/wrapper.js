@@ -80,6 +80,19 @@ class DatabaseWrapper {
         return null;
     }
 
+    async getEconomyData(key, defaultValue = {}) {
+        if (!this.db) {
+            throw new Error('Database is not initialized');
+        }
+        if (this.useFallback) {
+            return this.db.get(key, defaultValue);
+        }
+        if (typeof this.db.getEconomyDataStrict !== 'function') {
+            throw new Error('Strict PostgreSQL economy reads are unavailable');
+        }
+        return this.db.getEconomyDataStrict(key, defaultValue);
+    }
+
     async get(key, defaultValue = null) {
         return this.db.get(key, defaultValue);
     }
