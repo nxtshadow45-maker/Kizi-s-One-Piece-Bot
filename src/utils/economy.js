@@ -120,7 +120,9 @@ export async function setEconomyData(client, guildId, userId, data) {
         const key = getEconomyKey(guildId, userId);
         const normalized = normalizeEconomyData(data, DEFAULT_ECONOMY_DATA);
         const saved = await client.db.set(key, normalized);
-        return saved !== false;
+        if (saved === false) return false;
+        cacheEconomyData(guildId, userId, normalized);
+        return true;
     } catch (error) {
         logger.error(`Error saving economy data for user ${userId}`, error);
         return false;
