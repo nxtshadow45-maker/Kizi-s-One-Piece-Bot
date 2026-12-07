@@ -67,6 +67,7 @@ export default {
         : null;
       const record = {
         chestId: chest.id,
+        chestData: structuredClone(chest),
         name: chest.name,
         ownerId: interaction.user.id,
         messageId: postedMessage?.id || createdPost?.lastMessageId || starter?.id || null,
