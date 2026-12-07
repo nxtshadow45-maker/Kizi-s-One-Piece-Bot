@@ -44,14 +44,6 @@ function normalizeCaseRecord(value, guildId, parentForumId, threadId) {
   };
 }
 
-function getCharacterSnapshot(account) {
-  const character = account?.activeCharacter || account?.selectedCharacter || account?.character || {};
-  return {
-    characterId: account?.characterId || account?.activeCharacterId || character.id || null,
-    characterName: account?.characterName || character.name || null,
-  };
-}
-
 function createCaseRecord(guildId, parentForumId, threadId) {
   return {
     id: randomUUID(),
