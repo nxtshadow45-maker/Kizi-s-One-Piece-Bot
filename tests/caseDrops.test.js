@@ -124,6 +124,28 @@ test('a repeated or concurrent claim can only transfer the deposit once', async 
   assert.equal((first.inventory.katana || 0) + (second.inventory.katana || 0), 1);
 });
 
+test('storage chests cannot be nested inside item cases', () => {
+  const account = makeAccount();
+  addTestItem(account, 'owned_chest_123', 1, 'Storage Chest', { kind: 'chest', source: 'player_storage' });
+  const caseRecord = makeCase();
+  assert.throws(() => applyCaseDeposit(caseRecord, account, {
+    itemToken: inventoryToken('owned_chest_123'), userId: 'user-a',
+  }), /Storage chests cannot/);
+  assert.equal(account.inventory.owned_chest_123, 1);
+  assert.equal(caseRecord.deposits.length, 0);
+});
+
+test('replayed deposit confirmations do not charge the inventory twice', () => {
+  const account = makeAccount();
+  addTestItem(account, 'sabre', 2, 'Sabre');
+  const caseRecord = makeCase();
+  const options = { itemToken: inventoryToken('sabre'), amount: 1, userId: 'user-a', depositId: 'retry-safe' };
+  assert.equal(applyCaseDeposit(caseRecord, account, options).status, 'deposited');
+  assert.equal(applyCaseDeposit(caseRecord, account, options).status, 'already_recorded');
+  assert.equal(account.inventory.sabre, 1);
+  assert.equal(caseRecord.deposits.length, 1);
+});
+
 test('Berry deposits debit the wallet and a claim credits the claimant wallet', () => {
   const depositor = makeAccount({}, {}, 500000);
   const caseRecord = makeCase();
