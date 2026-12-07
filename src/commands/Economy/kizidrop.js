@@ -64,14 +64,14 @@ export default {
   },
 
   async execute(interaction, _config, client) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     if (!await isForumPost(interaction.channel)) {
-      return interaction.reply({
+      return interaction.editReply({
         content: '❌ **Invalid Location**\nYou can only deposit items into cases inside designated Forum posts.',
         flags: MessageFlags.Ephemeral,
       });
     }
 
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     let account;
     try {
       account = await getEconomyData(client, interaction.guildId, interaction.user.id);
