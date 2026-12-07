@@ -85,7 +85,7 @@ class DatabaseWrapper {
             throw new Error('Database is not initialized');
         }
         if (this.useFallback) {
-            return this.db.get(key, defaultValue);
+            throw new Error('Persistent PostgreSQL is unavailable for economy data reads');
         }
         if (typeof this.db.getEconomyDataStrict !== 'function') {
             throw new Error('Strict PostgreSQL economy reads are unavailable');
