@@ -254,12 +254,17 @@ export default {
       }
 
       if (unavailableItems.size > 0) {
-        const details = [...unavailableItems.values()].map(item => item.missing
-          ? '• **' + item.name + '** — no longer listed (requested ' + item.requested + ')'
-          : item.available === null
-            ? '• **' + item.name + '** — stock could not be verified (requested ' + item.requested + ')'
-            : '• **' + item.name + '** — requested ' + item.requested + ', only ' + item.available + ' in stock'
-        ).join('\n');
+        const details = [
+          ...[...requestedByName.values()].map(item =>
+            '• **' + item.name + '** — ready (' + item.quantity + ' requested, ' + item.stock + ' in stock)'
+          ),
+          ...[...unavailableItems.values()].map(item => item.missing
+            ? '• **' + item.name + '** — no longer listed (requested ' + item.requested + ')'
+            : item.available === null
+              ? '• **' + item.name + '** — stock could not be verified (requested ' + item.requested + ')'
+              : '• **' + item.name + '** — requested ' + item.requested + ', only ' + item.available + ' in stock'
+          ),
+        ].join('\\n');
         return interaction.reply({
           content: 'I could not complete this bundle. Nothing was bought or charged.\n' + details
             + '\nRemove unavailable items or lower their amounts, then try again.',
