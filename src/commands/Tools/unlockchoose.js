@@ -70,8 +70,8 @@ async function sendList(interaction, client, page) {
     const destinationId = passage.destinationThreadId || passage.destinationChannelId;
     const sourceChannel = await interaction.guild.channels.fetch(sourceId).catch(() => null);
     const destinationChannel = await interaction.guild.channels.fetch(destinationId).catch(() => null);
-    const sourceName = sourceChannel?.name || passage.sourceName || 'Deleted location';
-    const destinationName = destinationChannel?.name || passage.destinationName || 'Deleted destination';
+    const sourceName = sourceChannel?.name || ((passage.sourceName || 'Source') + ' (deleted)');
+    const destinationName = destinationChannel?.name || ((passage.destinationName || 'Destination') + ' (deleted)');
     fields.push({
       name: 'Passage ' + passage.id,
       value: [
@@ -297,6 +297,9 @@ export default {
         }
         if ((name || parent) && destinationType !== 'create_private_channel') {
           return InteractionHelper.safeEditReply(interaction, { content: 'destination_name and category are only used with a newly created private text channel.' });
+        }
+        if (destinationType === 'create_private_channel' && target) {
+          return InteractionHelper.safeEditReply(interaction, { content: 'Choose either an existing destination or create a new private channel, not both.' });
         }
         if ((action === 'add' || destinationType) && destinationType === 'create_private_channel' && !name) {
           return InteractionHelper.safeEditReply(interaction, { content: 'Enter destination_name for the new private channel.' });
