@@ -2,6 +2,24 @@ import { SlashCommandBuilder } from 'discord.js';
 import { adjustBerries, berryLabel, cleanName, loadMerchants, saveConfig } from '../../services/berryRpg.js';
 import { formatCurrency, getEconomyData, setEconomyData } from '../../utils/economy.js';
 
+const MERCHANT_OWNER_ID = '1180710788902703114';
+const REGULAR_MERCHANT_ROLE_ID = '1579584753063956480';
+const BLACK_MARKET_MERCHANT_ROLE_ID = '1579584939500769390';
+
+function hasRole(interaction, roleId) {
+  const roles = interaction.member?.roles;
+  if (roles?.cache?.has) return roles.cache.has(roleId);
+  if (Array.isArray(roles)) return roles.some(role => (typeof role === 'string' ? role : role?.id) === roleId);
+  return Array.isArray(interaction.memberRoles) && interaction.memberRoles.includes(roleId);
+}
+
+function canUseMerchant(interaction, type) {
+  if (interaction.user?.id === MERCHANT_OWNER_ID) return true;
+  if (type === 'regular') return hasRole(interaction, REGULAR_MERCHANT_ROLE_ID);
+  if (type === 'black_market') return hasRole(interaction, BLACK_MARKET_MERCHANT_ROLE_ID);
+  return false;
+}
+
 export default {
   data: new SlashCommandBuilder()
     .setName('merchant')
@@ -12,6 +30,7 @@ export default {
 
   async autocomplete(interaction, client) {
     const type = interaction.options.getString('type');
+    if (!canUseMerchant(interaction, type)) return interaction.respond([]);
     const merchants = await loadMerchants(client, interaction.guildId);
     const query = String(interaction.options.getFocused() || '').toLowerCase();
     return interaction.respond((merchants[type] || []).filter(item => item.stock > 0 && item.name.toLowerCase().includes(query)).slice(0, 25)
@@ -20,6 +39,14 @@ export default {
 
   async execute(interaction, config, client) {
     const type = interaction.options.getString('type');
+    if (!canUseMerchant(interaction, type)) {
+      return interaction.reply({
+        content: type === 'black_market'
+          ? 'You need the Black Market Merchant role to use this merchant.'
+          : 'You need the Merchant role to use this merchant.',
+        ephemeral: true,
+      });
+    }
     const merchants = await loadMerchants(client, interaction.guildId);
     const list = merchants[type] || [];
     const itemName = interaction.options.getString('item');
