@@ -1,7 +1,7 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { findInventoryEntry, inventoryEntries, inventoryToken, addInventoryCount, removeInventoryCount } from '../../services/berryInventory.js';
-import { ensureOwnedChests, findOwnedChest, normalizeChestContents, storageContentsCount, storageEntryToken } from '../../services/playerChests.js';
+import { ensureOwnedChests, findOwnedChest, normalizeChestContents, ownedChestChoiceName, storageContentsCount, storageEntryToken } from '../../services/playerChests.js';
 
 const actions = [
   { name: 'Store an item', value: 'deposit' },
@@ -35,7 +35,7 @@ export default {
 
   async autocomplete(interaction, client) {
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
-    const chests = ensureOwnedChests(account);
+    const chests = ensureOwnedChests(account, interaction.user.id);
     const focused = interaction.options.getFocused(true);
     const query = String(focused.value || '').toLowerCase();
 
@@ -44,12 +44,12 @@ export default {
         .filter(chest => chest.name.toLowerCase().includes(query))
         .slice(0, 25)
         .map(chest => ({
-          name: (chest.name + ' — ' + (chest.status === 'placed' ? 'placed in Forum' : storageContentsCount(chest) + '/5 stored')).slice(0, 100),
+          name: ownedChestChoiceName(chest),
           value: chest.id,
         })));
     }
 
-    const chest = findOwnedChest(account, interaction.options.getString('chest'));
+    const chest = findOwnedChest(account, interaction.options.getString('chest'), interaction.user.id);
     if (!chest) return interaction.respond([]);
     const action = interaction.options.getString('action');
     if (action === 'withdraw') {
@@ -76,7 +76,12 @@ export default {
     const action = interaction.options.getString('action');
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     const chest = findOwnedChest(account, interaction.options.getString('chest'));
-    if (!chest) return interaction.editReply({ content: 'Choose a storage chest that you own.' });
+    if (!chest) {
+      const ownedCount = ensureOwnedChests(account, interaction.user.id).length;
+      return interaction.editReply({ content: ownedCount
+        ? 'I could not match that chest selection. Choose one of the chest suggestions, or enter its exact name if it is unique.'
+        : 'I could not find any saved storage chests on your account. Your chest inventory entry will be used to recover it when available.' });
+    }
 
     if (action === 'view') {
       const entries = normalizeChestContents(chest);
