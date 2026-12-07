@@ -205,21 +205,66 @@ export default {
 
       const [currentShopKey, currentShop] = shopEntry;
       const requestedByName = new Map();
+      const unavailableItems = new Map();
       for (const selection of selectedItems) {
         const item = currentShop.items.find(value => value.name.toLowerCase() === selection.name.toLowerCase());
-        if (!item || item.stock < 1) {
-          return interaction.reply({ content: '**' + selection.name + '** is sold out or no longer listed.', ephemeral: true });
+        const selectionKey = selection.name.trim().toLowerCase();
+        if (!item) {
+          const existing = unavailableItems.get(selectionKey) || {
+            name: selection.name,
+            requested: 0,
+            available: null,
+            missing: true,
+          };
+          existing.requested += selection.amount;
+          unavailableItems.set(selectionKey, existing);
+          continue;
+        }
+        if (!Number.isSafeInteger(item.stock) || item.stock < 1) {
+          const existing = unavailableItems.get(selectionKey) || {
+            name: item.name,
+            requested: 0,
+            available: Number.isSafeInteger(item.stock) ? Math.max(0, item.stock) : null,
+            missing: false,
+          };
+          existing.requested += selection.amount;
+          unavailableItems.set(selectionKey, existing);
+          continue;
         }
         const key = item.name.toLowerCase();
         const existing = requestedByName.get(key);
         const quantity = (existing?.quantity || 0) + selection.amount;
-        if (quantity > item.stock) {
-          return interaction.reply({
-            content: 'The shop has only **' + item.stock + '** × ' + item.name + ' in stock.',
-            ephemeral: true,
+        requestedByName.set(key, {
+          name: item.name,
+          quantity,
+          unitPrice: Number(item.price),
+          stock: item.stock,
+        });
+      }
+
+      for (const line of requestedByName.values()) {
+        if (line.quantity > line.stock) {
+          unavailableItems.set(line.name.toLowerCase(), {
+            name: line.name,
+            requested: line.quantity,
+            available: line.stock,
+            missing: false,
           });
         }
-        requestedByName.set(key, { name: item.name, quantity, unitPrice: Number(item.price) });
+      }
+
+      if (unavailableItems.size > 0) {
+        const details = [...unavailableItems.values()].map(item => item.missing
+          ? '• **' + item.name + '** — no longer listed (requested ' + item.requested + ')'
+          : item.available === null
+            ? '• **' + item.name + '** — stock could not be verified (requested ' + item.requested + ')'
+            : '• **' + item.name + '** — requested ' + item.requested + ', only ' + item.available + ' in stock'
+        ).join('\\n');
+        return interaction.reply({
+          content: 'I could not complete this bundle. Nothing was bought or charged.\\n' + details
+            + '\\nRemove unavailable items or lower their amounts, then try again.',
+          ephemeral: true,
+        });
       }
 
       const purchaseLines = [...requestedByName.values()];
