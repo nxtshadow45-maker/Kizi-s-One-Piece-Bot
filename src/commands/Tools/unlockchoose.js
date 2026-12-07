@@ -178,6 +178,10 @@ async function persistConfiguration(client, guild, existing, sourceInput, destin
     if (enabled !== null && enabled !== undefined) updated.enabled = enabled;
     const passages = await loadPassages(client, guild.id);
     const index = existing ? passages.findIndex(passage => passage.id === existing.id) : -1;
+    const duplicateSource = passages.find((passage, passageIndex) => passageIndex !== index
+      && passage.sourceChannelId === updated.sourceChannelId
+      && (passage.sourceThreadId || null) === (updated.sourceThreadId || null));
+    if (duplicateSource) throw new Error('That source location already has a configured passage. Edit the existing passage instead.');
     if (index >= 0) passages[index] = updated;
     else passages.push(updated);
     if (!await savePassages(client, guild.id, passages)) {
@@ -290,6 +294,9 @@ export default {
         }
         if (action === 'add' && !destinationType) {
           return InteractionHelper.safeEditReply(interaction, { content: 'Choose a destination type.' });
+        }
+        if ((name || parent) && destinationType !== 'create_private_channel') {
+          return InteractionHelper.safeEditReply(interaction, { content: 'destination_name and category are only used with a newly created private text channel.' });
         }
         if ((action === 'add' || destinationType) && destinationType === 'create_private_channel' && !name) {
           return InteractionHelper.safeEditReply(interaction, { content: 'Enter destination_name for the new private channel.' });
