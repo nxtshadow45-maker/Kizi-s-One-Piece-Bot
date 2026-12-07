@@ -71,11 +71,12 @@ export default {
       });
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     let account;
     try {
       account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     } catch {
-      return interaction.reply({
+      return interaction.editReply({
         content: 'Your inventory could not be loaded right now. Nothing was deposited; please try again shortly.',
         flags: MessageFlags.Ephemeral,
       });
@@ -90,7 +91,7 @@ export default {
       itemName = 'Berries';
       available = Number(account.wallet || 0);
       if (!Number.isSafeInteger(available) || available < amount) {
-        return interaction.reply({
+        return interaction.editReply({
           content: 'You do not have that many Berries in your wallet.',
           flags: MessageFlags.Ephemeral,
         });
@@ -98,13 +99,13 @@ export default {
     } else {
       const item = findInventoryEntry(account, itemToken);
       if (!item) {
-        return interaction.reply({
+        return interaction.editReply({
           content: 'That item is no longer in your inventory. Select it again from the item list.',
           flags: MessageFlags.Ephemeral,
         });
       }
       if (item.metadata.kind === 'chest' || item.metadata.source === 'player_storage' || item.key.startsWith('owned_chest_')) {
-        return interaction.reply({
+        return interaction.editReply({
           content: 'Storage chests cannot be put inside an item case.',
           flags: MessageFlags.Ephemeral,
         });
@@ -112,7 +113,7 @@ export default {
       itemName = item.name;
       available = item.count;
       if (amount > available) {
-        return interaction.reply({
+        return interaction.editReply({
           content: 'You only have ' + available + ' × ' + item.name + '.',
           flags: MessageFlags.Ephemeral,
         });
@@ -136,7 +137,7 @@ export default {
         .setStyle(ButtonStyle.Secondary),
     );
 
-    await interaction.reply({
+    await interaction.editReply({
       content: '📦 **Review case deposit**\n' +
         '**' + escapeMarkdown(itemName) + '** × ' + amount +
         (itemToken === CASE_BERRY_TOKEN ? ' (' + formatCurrency(amount) + ')' : '') +
