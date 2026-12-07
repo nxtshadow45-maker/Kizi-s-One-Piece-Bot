@@ -2,18 +2,65 @@ import { randomUUID } from 'node:crypto';
 import { addInventoryCount, removeInventoryCount } from './berryInventory.js';
 
 const placedKey = (guildId, locationId) => 'berry:placed-chests:' + guildId + ':' + locationId;
+const CHEST_INVENTORY_PREFIX = 'owned_chest_';
 
 export function chestInventoryKey(chestId) {
-  return 'owned_chest_' + chestId;
+  return CHEST_INVENTORY_PREFIX + chestId;
 }
 
-export function ensureOwnedChests(account) {
-  account.ownedChests ||= [];
-  return account.ownedChests;
+function inventoryChestName(metadata) {
+  return String(metadata?.name || 'Storage Chest').replace(/^Storage Chest:\\s*/i, '').trim() || 'Storage Chest';
+}
+
+export function ensureOwnedChests(account, ownerId = null) {
+  if (!Array.isArray(account.ownedChests)) account.ownedChests = [];
+  const chests = account.ownedChests;
+  const knownIds = new Set(chests.map(chest => chest?.id).filter(Boolean));
+
+  // Chest identity is also recorded on the inventory item. Rebuild missing
+  // chest records from that durable entry so a schema migration cannot strand
+  // an otherwise-owned chest.
+  for (const [key, quantity] of Object.entries(account.inventory || {})) {
+    if (Number(quantity) < 1) continue;
+    const metadata = account.inventoryMeta?.[key];
+    if (metadata?.kind !== 'chest' && metadata?.source !== 'player_storage') continue;
+    const chestId = metadata?.chestId || (key.startsWith(CHEST_INVENTORY_PREFIX)
+      ? key.slice(CHEST_INVENTORY_PREFIX.length)
+      : '');
+    if (!chestId || knownIds.has(chestId)) continue;
+
+    chests.push({
+      id: chestId,
+      name: inventoryChestName(metadata),
+      ownerId,
+      status: 'inventory',
+      contents: [],
+      createdAt: Date.now(),
+      locationId: null,
+      messageId: null,
+      recoveredFromInventory: true,
+    });
+    knownIds.add(chestId);
+  }
+
+  if (ownerId) {
+    for (const chest of chests) {
+      if (chest && !chest.ownerId) chest.ownerId = ownerId;
+    }
+  }
+  return chests;
+}
+
+export function ownedChestChoiceName(chest) {
+  const status = chest.status === 'placed'
+    ? 'placed in Forum'
+    : storageContentsCount(chest) + '/5 stored';
+  const suffix = ' — ' + status + ' (#' + String(chest.id || '').slice(0, 6) + ')';
+  return String(chest.name || 'Storage Chest').slice(0, Math.max(1, 100 - suffix.length)) + suffix;
 }
 
 export function createOwnedChest(account, name, ownerId = null) {
-  const chests = ensureOwnedChests(account);
+  const chests = ensureOwnedChests(account, ownerId);
   const chest = {
     id: randomUUID(),
     name: String(name || 'Storage Chest').trim().slice(0, 80) || 'Storage Chest',
@@ -46,8 +93,26 @@ export function removeChestFromInventory(account, chest) {
   return chest;
 }
 
-export function findOwnedChest(account, id) {
-  return ensureOwnedChests(account).find(chest => chest.id === id) || null;
+export function findOwnedChest(account, selector, ownerId = null) {
+  const chests = ensureOwnedChests(account, ownerId);
+  const value = String(selector || '').trim();
+  if (!value) return null;
+
+  const available = ownerId
+    ? chests.filter(chest => chest.ownerId === ownerId)
+    : chests;
+  const byId = available.find(chest => chest.id === value);
+  if (byId) return byId;
+
+  const shortId = value.match(/\\(#([a-f0-9]{4,12})\\)\\s*$/i)?.[1]?.toLowerCase();
+  if (shortId) {
+    const matches = available.filter(chest => String(chest.id).toLowerCase().startsWith(shortId));
+    if (matches.length === 1) return matches[0];
+  }
+
+  const displayName = value.replace(/\\s+[—–-]\\s+(?:placed in Forum|\\d+\\/5 stored)(?:\\s+\\(#.*\\))?$/i, '').trim().toLowerCase();
+  const matches = available.filter(chest => String(chest.name || '').trim().toLowerCase() === displayName);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function storageContentsCount(chest) {
@@ -69,6 +134,6 @@ export async function savePlacedChests(client, guildId, locationId, chests) {
 }
 
 export function normalizeChestContents(chest) {
-  chest.contents ||= [];
+  if (!Array.isArray(chest.contents)) chest.contents = [];
   return chest.contents;
 }
