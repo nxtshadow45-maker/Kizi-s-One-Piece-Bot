@@ -3,6 +3,7 @@ const COLLECTOR_MANAGED_PREFIXES = [
   'config_select',
   'config_wizard',
   'cmdaccess_',
+  'unlock_',
 ];
 
 export function isCollectorManagedComponent(customId = '') {
