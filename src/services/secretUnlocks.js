@@ -2,7 +2,6 @@ import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { randomUUID } from 'node:crypto';
 
 const ADMIN_ROLE_ID = '1569144564135235704';
-const OWNER_ID = '1180710788902703114';
 const storageKey = guildId => 'temp:secret-passages:' + guildId;
 const discoveryLockKey = (guildId, passageId, userId) =>
   'temp:secret-passage-lock:' + guildId + ':' + passageId + ':' + userId;
@@ -294,4 +293,4 @@ export async function discoverPassage(client, guild, passage, userId) {
   }
 }
 
-export const SECRET_PASSAGE_OWNER_ID = OWNER_ID;
+export { RESTRICTED_OWNER_ID as SECRET_PASSAGE_OWNER_ID } from './berryRpg.js';
