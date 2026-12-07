@@ -369,6 +369,35 @@ class PostgreSQLDatabase {
         return defaultValue;
     }
 
+    async withTransaction(callback) {
+        if (!this.isAvailable()) {
+            throw new Error('PostgreSQL is unavailable for transactional operations');
+        }
+        if (typeof callback !== 'function') {
+            throw new TypeError('Transaction callback must be a function');
+        }
+
+        const connection = await this.pool.connect();
+        let transactionStarted = false;
+        try {
+            await connection.query('BEGIN');
+            transactionStarted = true;
+            const result = await callback(connection);
+            await connection.query('COMMIT');
+            transactionStarted = false;
+            return result;
+        } catch (error) {
+            if (transactionStarted) {
+                await connection.query('ROLLBACK').catch(rollbackError => {
+                    logger.error('Failed to roll back PostgreSQL transaction:', rollbackError);
+                });
+            }
+            throw error;
+        } finally {
+            connection.release();
+        }
+    }
+
     async getStrict(key, defaultValue = null) {
         if (!this.isAvailable()) {
             throw new Error('PostgreSQL is unavailable for strict data reads');
