@@ -39,17 +39,18 @@ export default {
     try {
       const account = await getEconomyDataForAutocomplete(client, interaction.guildId, interaction.user.id);
       const focused = String(interaction.options.getFocused() || '').toLowerCase();
+      const showBerries = account.wallet > 0 && 'berries'.includes(focused);
       const items = inventoryEntries(account)
         .filter(item => item.metadata.kind !== 'chest'
           && item.metadata.source !== 'player_storage'
           && !item.key.startsWith('owned_chest_')
           && item.name.toLowerCase().includes(focused))
-        .slice(0, account.wallet > 0 ? 24 : 25)
+        .slice(0, showBerries ? 24 : 25)
         .map(item => ({
           name: (item.name + ' × ' + item.count).slice(0, 100),
           value: inventoryToken(item.key),
         }));
-      if (account.wallet > 0 && 'berries'.includes(focused)) {
+      if (showBerries) {
         items.push({
           name: ('Berries — ' + formatCurrency(account.wallet)).slice(0, 100),
           value: CASE_BERRY_TOKEN,
