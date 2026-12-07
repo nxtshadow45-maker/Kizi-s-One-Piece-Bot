@@ -1,7 +1,7 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
-import { addChestToInventory, findOwnedChest, getPlacedChests, ownedChestChoiceName, restorePlacedChest, savePlacedChests } from '../../services/playerChests.js';
+import { addChestToInventory, ensureOwnedChests, findOwnedChest, getPlacedChests, getPlacedChestsForAutocomplete, ownedChestChoiceName, restorePlacedChest, savePlacedChests } from '../../services/playerChests.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -19,12 +19,55 @@ export default {
   async autocomplete(interaction, client) {
     const location = interaction.options.getChannel('location');
     if (!location || !await isForumPost(location)) return interaction.respond([]);
-    const placed = await getPlacedChests(client, interaction.guildId, location.id);
+
+    const [placedResult, accountResult] = await Promise.allSettled([
+      getPlacedChestsForAutocomplete(client, interaction.guildId, location.id),
+      getEconomyDataForAutocomplete(client, interaction.guildId, interaction.user.id),
+    ]);
+    const placed = placedResult.status === 'fulfilled' ? placedResult.value : [];
+    const account = accountResult.status === 'fulfilled' ? accountResult.value : null;
+    const candidates = new Map();
+
+    for (const record of placed) {
+      if (record?.ownerId !== interaction.user.id || !record.chestId) continue;
+      candidates.set(record.chestId, record);
+    }
+
+    if (account) {
+      for (const chest of ensureOwnedChests(account, interaction.user.id)) {
+        if (chest.ownerId !== interaction.user.id
+          || chest.status !== 'placed'
+          || chest.locationId !== location.id) continue;
+        const existing = candidates.get(chest.id);
+        candidates.set(chest.id, {
+          ...existing,
+          chestId: chest.id,
+          chestData: chest,
+          name: chest.name,
+          ownerId: interaction.user.id,
+          messageId: existing?.messageId || chest.messageId || null,
+        });
+      }
+    }
+
     const query = String(interaction.options.getFocused() || '').toLowerCase();
-    return interaction.respond(placed
-      .filter(chest => chest.ownerId === interaction.user.id && chest.name.toLowerCase().includes(query))
+    return interaction.respond([...candidates.values()]
+      .filter(chest => String(chest.name || chest.chestData?.name || '').toLowerCase().includes(query))
       .slice(0, 25)
-      .map(chest => ({ name: ownedChestChoiceName({ ...chest, id: chest.chestId, status: 'placed', contents: [] }), value: chest.chestId })));
+      .map(chest => {
+        const data = chest.chestData || {};
+        const id = chest.chestId || data.id;
+        return {
+          name: ownedChestChoiceName({
+            ...data,
+            id,
+            name: chest.name || data.name,
+            status: 'placed',
+            contents: data.contents || [],
+          }),
+          value: id,
+        };
+      }));
   },
 
   async execute(interaction, _config, client) {
@@ -35,14 +78,27 @@ export default {
 
     await interaction.deferReply({ ephemeral: true });
     const placedBefore = await getPlacedChests(client, interaction.guildId, location.id);
-    const record = placedBefore.find(chest =>
-      chest.chestId === interaction.options.getString('chest')
-      && chest.ownerId === interaction.user.id,
-    );
-    if (!record) return interaction.editReply({ content: 'That chest is not yours or is no longer placed in this post.' });
-
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     const originalAccount = structuredClone(account);
+    const selectedChestId = interaction.options.getString('chest');
+    const accountChest = ensureOwnedChests(account, interaction.user.id).find(chest =>
+      chest.id === selectedChestId
+      && chest.ownerId === interaction.user.id
+      && chest.status === 'placed'
+      && chest.locationId === location.id,
+    );
+    const record = placedBefore.find(chest =>
+      chest.chestId === selectedChestId
+      && chest.ownerId === interaction.user.id,
+    ) || (accountChest ? {
+      chestId: accountChest.id,
+      chestData: accountChest,
+      name: accountChest.name,
+      ownerId: interaction.user.id,
+      messageId: accountChest.messageId || null,
+    } : null);
+    if (!record) return interaction.editReply({ content: 'That chest is not yours or is no longer placed in this post.' });
+
     const chest = findOwnedChest(account, record.chestId, interaction.user.id)
       || restorePlacedChest(account, record.chestData, interaction.user.id);
     if (!chest || chest.ownerId !== interaction.user.id || chest.status !== 'placed' || chest.locationId !== location.id) {
