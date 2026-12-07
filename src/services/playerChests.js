@@ -3,6 +3,8 @@ import { addInventoryCount, removeInventoryCount } from './berryInventory.js';
 
 const placedKey = (guildId, locationId) => 'berry:placed-chests:' + guildId + ':' + locationId;
 const CHEST_INVENTORY_PREFIX = 'owned_chest_';
+const placedChestReadCache = new Map();
+const PLACED_CHEST_CACHE_MS = 2 * 60 * 1000;
 
 export function chestInventoryKey(chestId) {
   return CHEST_INVENTORY_PREFIX + chestId;
@@ -157,13 +159,36 @@ export function storageEntryToken(chestId, key) {
 }
 
 export async function getPlacedChests(client, guildId, locationId) {
-  const data = await client.db.get(placedKey(guildId, locationId), []);
-  return Array.isArray(data) ? data : [];
+  const key = placedKey(guildId, locationId);
+  const data = typeof client.db.getStrict === 'function'
+    ? await client.db.getStrict(key, [])
+    : await client.db.get(key, []);
+  const placed = Array.isArray(data) ? data : [];
+  placedChestReadCache.set(key, { data: structuredClone(placed), savedAt: Date.now() });
+  return placed;
+}
+
+export async function getPlacedChestsForAutocomplete(client, guildId, locationId) {
+  try {
+    return await getPlacedChests(client, guildId, locationId);
+  } catch (error) {
+    const cached = placedChestReadCache.get(placedKey(guildId, locationId));
+    if (cached && Date.now() - cached.savedAt <= PLACED_CHEST_CACHE_MS) {
+      return structuredClone(cached.data);
+    }
+    return [];
+  }
 }
 
 export async function savePlacedChests(client, guildId, locationId, chests) {
+  if (typeof client.db.isDegraded === 'function' && client.db.isDegraded()) return false;
   const result = await client.db.set(placedKey(guildId, locationId), chests);
-  return result !== false;
+  if (result === false) return false;
+  placedChestReadCache.set(placedKey(guildId, locationId), {
+    data: structuredClone(chests),
+    savedAt: Date.now(),
+  });
+  return true;
 }
 
 export function normalizeChestContents(chest) {

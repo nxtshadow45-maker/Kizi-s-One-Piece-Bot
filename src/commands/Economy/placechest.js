@@ -1,5 +1,5 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
-import { getEconomyData, setEconomyData } from '../../utils/economy.js';
+import { getEconomyData, getEconomyDataForAutocomplete, setEconomyData } from '../../utils/economy.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
 import { addChestToInventory, ensureOwnedChests, findOwnedChest, getPlacedChests, ownedChestChoiceName, removeChestFromInventory, savePlacedChests } from '../../services/playerChests.js';
 
@@ -17,7 +17,7 @@ export default {
       .setRequired(true)),
 
   async autocomplete(interaction, client) {
-    const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
+    const account = await getEconomyDataForAutocomplete(client, interaction.guildId, interaction.user.id);
     const query = String(interaction.options.getFocused() || '').toLowerCase();
     return interaction.respond(ensureOwnedChests(account, interaction.user.id)
       .filter(chest => chest.status === 'inventory' && chest.name.toLowerCase().includes(query))

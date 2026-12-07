@@ -369,6 +369,33 @@ class PostgreSQLDatabase {
         return defaultValue;
     }
 
+    async getStrict(key, defaultValue = null) {
+        if (!this.isAvailable()) {
+            throw new Error('PostgreSQL is unavailable for strict data reads');
+        }
+
+        const canonicalKey = canonicalizeKey(key);
+        const parsedKey = parseKey(canonicalKey);
+
+        if (parsedKey.type === 'temp' || isTempBackedType(parsedKey.type)) {
+            return this._getWithLegacyFallback(parsedKey.fullKey, key, defaultValue);
+        }
+
+        if (parsedKey.type === 'cache') {
+            const result = await this.pool.query(
+                `SELECT value FROM ${pgConfig.tables.cache_data} WHERE key = $1 AND (expires_at IS NULL OR expires_at > NOW())`,
+                [parsedKey.fullKey],
+            );
+            return result.rows.length > 0 ? result.rows[0].value : defaultValue;
+        }
+
+        if (parsedKey.type === 'economy') {
+            return this.getEconomyDataStrict(key, defaultValue);
+        }
+
+        throw new Error('Strict reads are not supported for key type: ' + parsedKey.type);
+    }
+
     async getEconomyDataStrict(key, defaultValue = {}) {
         if (!this.isAvailable()) {
             throw new Error('PostgreSQL is unavailable for economy data reads');
