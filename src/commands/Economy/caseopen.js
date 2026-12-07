@@ -93,14 +93,14 @@ export default {
     .setDescription('Open the item case in this Forum post and claim a deposit.'),
 
   async execute(interaction, _config, client) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     if (!await isForumPost(interaction.channel)) {
-      return interaction.reply({
+      return interaction.editReply({
         content: '❌ **Invalid Location**\nYou can only open a case inside its Forum post.',
         flags: MessageFlags.Ephemeral,
       });
     }
 
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     let caseRecord;
     try {
       caseRecord = await getItemCase(client, interaction.guildId, interaction.channel.parentId, interaction.channel.id);
