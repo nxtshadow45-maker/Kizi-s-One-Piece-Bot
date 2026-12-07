@@ -6,6 +6,7 @@ import {
   SECRET_PASSAGE_OWNER_ID,
 } from '../../services/secretUnlocks.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { logger } from '../../utils/logger.js';
 
 function channelUrl(guildId, passage) {
   const id = passage.destinationThreadId || passage.destinationChannelId;
@@ -78,7 +79,7 @@ export default {
           .setTimestamp();
         await owner.send({ embeds: [embed], allowedMentions: { users: [interaction.user.id], parse: [] } });
       } catch (error) {
-        client.logger?.warn?.('Secret Passage discovery notification could not be sent to the owner:', error.message);
+        logger.warn('Secret Passage discovery notification could not be sent to the owner:', error.message);
       }
     } catch (error) {
       return InteractionHelper.safeEditReply(interaction, {
