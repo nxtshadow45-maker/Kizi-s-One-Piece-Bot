@@ -9,6 +9,22 @@ import { DEFAULT_ECONOMY_DATA } from './constants.js';
 import { createError, ErrorTypes, wrapServiceBoundary } from './errorHandler.js';
 
 const ECONOMY_CONFIG = BotConfig.economy || {};
+
+const economyReadCache = new Map();
+const ECONOMY_AUTOCOMPLETE_CACHE_MS = 2 * 60 * 1000;
+
+function economyCacheKey(guildId, userId) {
+    return String(guildId) + ':' + String(userId);
+}
+
+function cacheEconomyData(guildId, userId, data) {
+    const key = economyCacheKey(guildId, userId);
+    economyReadCache.set(key, { data: structuredClone(data), savedAt: Date.now() });
+    if (economyReadCache.size > 2000) {
+        const oldestKey = economyReadCache.keys().next().value;
+        economyReadCache.delete(oldestKey);
+    }
+}
 const BASE_BANK_CAPACITY = ECONOMY_CONFIG.baseBankCapacity || 10000;
 const BANK_CAPACITY_PER_LEVEL = ECONOMY_CONFIG.bankCapacityPerLevel || 5000;
 const DAILY_AMOUNT = ECONOMY_CONFIG.dailyAmount || 100;
@@ -65,16 +81,33 @@ export async function getEconomyData(client, guildId, userId) {
         }
 
         const key = getEconomyKey(guildId, userId);
-        const data = await client.db.get(key, {});
+        const data = typeof client.db.getEconomyData === 'function'
+            ? await client.db.getEconomyData(key, {})
+            : await client.db.get(key, {});
         const defaults = {
             ...DEFAULT_ECONOMY_DATA,
             wallet: ECONOMY_CONFIG.startingBalance ?? DEFAULT_ECONOMY_DATA.wallet,
         };
-        
-        return normalizeEconomyData(data, defaults);
+        const normalized = normalizeEconomyData(data, defaults);
+        cacheEconomyData(guildId, userId, normalized);
+        return normalized;
     } catch (error) {
         logger.error(`Error getting economy data for user ${userId}`, error);
-        return normalizeEconomyData({}, DEFAULT_ECONOMY_DATA);
+        const readError = new Error('Could not read saved economy data. No account changes were made.');
+        readError.cause = error;
+        throw readError;
+    }
+}
+
+export async function getEconomyDataForAutocomplete(client, guildId, userId) {
+    try {
+        return await getEconomyData(client, guildId, userId);
+    } catch (error) {
+        const cached = economyReadCache.get(economyCacheKey(guildId, userId));
+        if (cached && Date.now() - cached.savedAt <= ECONOMY_AUTOCOMPLETE_CACHE_MS) {
+            return structuredClone(cached.data);
+        }
+        throw error;
     }
 }
 
