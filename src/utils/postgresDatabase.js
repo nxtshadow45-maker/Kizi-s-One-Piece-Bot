@@ -369,6 +369,30 @@ class PostgreSQLDatabase {
         return defaultValue;
     }
 
+    async getEconomyDataStrict(key, defaultValue = {}) {
+        if (!this.isAvailable()) {
+            throw new Error('PostgreSQL is unavailable for economy data reads');
+        }
+
+        const canonicalKey = canonicalizeKey(key);
+        const parsedKey = parseKey(canonicalKey);
+        if (parsedKey.type !== 'economy') {
+            throw new Error('Strict economy reads require an economy key');
+        }
+
+        const result = await this.pool.query(
+            `SELECT balance, bank, data FROM ${pgConfig.tables.economy} WHERE guild_id = $1 AND user_id = $2`,
+            [parsedKey.guildId, parsedKey.userId],
+        );
+        if (result.rows.length === 0) return defaultValue;
+
+        const row = result.rows[0];
+        if (row.data && typeof row.data === 'object' && Object.keys(row.data).length > 0) {
+            return row.data;
+        }
+        return { wallet: row.balance ?? 0, bank: row.bank ?? 0 };
+    }
+
     async get(key, defaultValue = null) {
         try {
             if (!this.isAvailable()) {

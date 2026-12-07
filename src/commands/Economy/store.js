@@ -1,5 +1,5 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { getEconomyData, setEconomyData } from '../../utils/economy.js';
+import { getEconomyData, getEconomyDataForAutocomplete, setEconomyData } from '../../utils/economy.js';
 import { findInventoryEntry, inventoryEntries, inventoryToken, addInventoryCount, removeInventoryCount } from '../../services/berryInventory.js';
 import { ensureOwnedChests, findOwnedChest, normalizeChestContents, ownedChestChoiceName, storageContentsCount, storageEntryToken, syncChestInventoryRecord } from '../../services/playerChests.js';
 
@@ -34,7 +34,7 @@ export default {
       .setMaxValue(5)),
 
   async autocomplete(interaction, client) {
-    const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
+    const account = await getEconomyDataForAutocomplete(client, interaction.guildId, interaction.user.id);
     const chests = ensureOwnedChests(account, interaction.user.id);
     const focused = interaction.options.getFocused(true);
     const query = String(focused.value || '').toLowerCase();
@@ -75,7 +75,7 @@ export default {
     await interaction.deferReply({ ephemeral: true });
     const action = interaction.options.getString('action');
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
-    const chest = findOwnedChest(account, interaction.options.getString('chest'));
+    const chest = findOwnedChest(account, interaction.options.getString('chest'), interaction.user.id);
     if (!chest) {
       const ownedCount = ensureOwnedChests(account, interaction.user.id).length;
       return interaction.editReply({ content: ownedCount
