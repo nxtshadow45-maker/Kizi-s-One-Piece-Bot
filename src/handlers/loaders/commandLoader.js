@@ -17,6 +17,11 @@ const HIDDEN_GENERIC_COMMAND_FILES = new Set([
     'firstmsg', 'flip', 'generatepassword', 'hexcolor', 'poll', 'randomuser',
     'roll', 'search', 'serverinfo', 'shorten', 'stats', 'support', 'time',
     'unixtime', 'uptime', 'userinfo', 'weather',
+    // Keep slash search focused on One Piece RP. These standalone features remain
+    // in the source tree, but are not registered as user-facing slash commands.
+    'birthday', 'fight', 'gcreate', 'gdelete', 'gend', 'greroll',
+    'leaderboard', 'level', 'leveladd', 'levelremove', 'levelset', 'rank',
+    'join', 'music', 'nowplaying', 'play', 'queue', 'serverstats',
 ]);
 
 function getSubcommandInfo(commandData) {
@@ -136,6 +141,23 @@ export async function loadCommands(client) {
     return client.commands;
 }
 
+function normalizeRequiredOptionOrder(command) {
+    const normalizeOptions = (options) => {
+        if (!Array.isArray(options)) return;
+
+        for (const option of options) {
+            normalizeOptions(option.options);
+        }
+
+        const required = options.filter(option => option.required === true);
+        const optional = options.filter(option => option.required !== true);
+        options.splice(0, options.length, ...required, ...optional);
+    };
+
+    normalizeOptions(command.options);
+    return command;
+}
+
 function collectCommandPayloads(client) {
     const commands = [];
     let totalSubcommands = 0;
@@ -156,7 +178,7 @@ function collectCommandPayloads(client) {
         }
 
         registeredNames.add(commandName);
-        const commandJson = command.data.toJSON();
+        const commandJson = normalizeRequiredOptionOrder(command.data.toJSON());
         commands.push(commandJson);
         totalSubcommands += getSubcommandInfo(commandJson).length;
 

@@ -4,6 +4,9 @@ const COLLECTOR_MANAGED_PREFIXES = [
   'config_wizard',
   'cmdaccess_',
   'unlock_',
+  'kizidrop_',
+  'kizicase_',
+  'opencase_',
 ];
 
 export function isCollectorManagedComponent(customId = '') {

@@ -12,6 +12,7 @@ import { inventoryEntries, findInventoryEntry, inventoryToken } from '../../serv
 import { CASE_BERRY_TOKEN, depositCaseItem } from '../../services/caseDrops.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
 import { logger } from '../../utils/logger.js';
+import { InteractionHelper } from '../../utils/interactionHelper.js';
 
 function depositErrorMessage(error) {
   const message = String(error?.message || '');
@@ -64,7 +65,7 @@ export default {
   },
 
   async execute(interaction, _config, client) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    if (!interaction.deferred && !await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) return;
     if (!await isForumPost(interaction.channel)) {
       return interaction.editReply({
         content: '❌ **Invalid Location**\nYou can only deposit items into cases inside designated Forum posts.',
@@ -158,7 +159,12 @@ export default {
     });
 
     collector.on('collect', async component => {
-      await component.deferUpdate();
+      try {
+        await component.deferUpdate();
+      } catch (error) {
+        logger.warn('Kizidrop confirmation interaction was unavailable:', { code: error?.code, message: error?.message });
+        return;
+      }
       if (component.customId.startsWith('kizidrop_cancel:')) {
         return interaction.editReply({ content: 'Deposit cancelled.', components: [] });
       }

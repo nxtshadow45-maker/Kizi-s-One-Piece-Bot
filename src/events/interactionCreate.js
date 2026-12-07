@@ -84,6 +84,12 @@ export default {
               );
             }
 
+            // Acknowledge case commands before database and role/config checks can use up Discord's reply window.
+            if (['kizidrop', 'kizicase', 'opencase', 'caseopen'].includes(interaction.commandName)) {
+              const deferred = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+              if (!deferred) return;
+            }
+
             if (isMaintenanceMode() && !isBotOwner(interaction.user.id)) {
               throw createError(
                 'Bot is in maintenance mode',
