@@ -265,9 +265,9 @@ export default {
 
       if (purchaseLines.length === 0) {
         return interaction.reply({
-          content: 'No items were available to buy, so nothing was charged.\\n'
-            + unavailableDetails.join('\\n')
-            + '\\nCheck the shop name and available stock, then try again.',
+          content: 'No items were available to buy, so nothing was charged.\n'
+            + unavailableDetails.join('\n')
+            + '\nCheck the shop name and available stock, then try again.',
           ephemeral: true,
         });
       }
@@ -343,7 +343,7 @@ export default {
         '**' + line.quantity + ' × ' + line.name + '** (' + formatCurrency(line.unitPrice * line.quantity) + ')',
       ).join(', ');
       const unavailableNote = unavailableDetails.length
-        ? '\\nNot purchased:\\n' + unavailableDetails.join('\\n')
+        ? '\nNot purchased:\n' + unavailableDetails.join('\n')
         : '';
       return interaction.reply({
         content: '✅ Bought ' + summary + '. Total: **' + formatCurrency(total)
