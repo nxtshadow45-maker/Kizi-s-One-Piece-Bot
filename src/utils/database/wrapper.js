@@ -80,6 +80,16 @@ class DatabaseWrapper {
         return null;
     }
 
+    async getStrict(key, defaultValue = null) {
+        if (!this.db || this.useFallback) {
+            throw new Error('Persistent PostgreSQL is unavailable for strict data reads');
+        }
+        if (typeof this.db.getStrict !== 'function') {
+            throw new Error('Strict database reads are unavailable');
+        }
+        return this.db.getStrict(key, defaultValue);
+    }
+
     async getEconomyData(key, defaultValue = {}) {
         if (!this.db) {
             throw new Error('Database is not initialized');
