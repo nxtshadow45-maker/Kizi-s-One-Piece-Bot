@@ -7,7 +7,7 @@ import {
   SlashCommandBuilder,
   escapeMarkdown,
 } from 'discord.js';
-import { getEconomyData, formatCurrency } from '../../utils/economy.js';
+import { getEconomyDataForAutocomplete, getEconomyData, formatCurrency } from '../../utils/economy.js';
 import { inventoryEntries, findInventoryEntry, inventoryToken } from '../../services/berryInventory.js';
 import { CASE_BERRY_TOKEN, depositCaseItem } from '../../services/caseDrops.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
@@ -37,7 +37,7 @@ export default {
   async autocomplete(interaction, client) {
     if (!await isForumPost(interaction.channel)) return interaction.respond([]);
     try {
-      const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
+      const account = await getEconomyDataForAutocomplete(client, interaction.guildId, interaction.user.id);
       const focused = String(interaction.options.getFocused() || '').toLowerCase();
       const items = inventoryEntries(account)
         .filter(item => item.metadata.kind !== 'chest'
