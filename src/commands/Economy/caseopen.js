@@ -2,6 +2,7 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelType,
   EmbedBuilder,
   MessageFlags,
   SlashCommandBuilder,
@@ -11,6 +12,7 @@ import {
 import { getItemCase, listAvailableCaseDeposits, claimCaseDeposit } from '../../services/caseDrops.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
 import { logger } from '../../utils/logger.js';
+import { InteractionHelper } from '../../utils/interactionHelper.js';
 
 const PAGE_SIZE = 25;
 const SESSION_LENGTH_MS = 15 * 60 * 1000;
@@ -89,29 +91,34 @@ function buildCasePanel(caseRecord, page = 0, selectedDepositId = null, notice =
 
 export default {
   data: new SlashCommandBuilder()
-    .setName('caseopen')
-    .setDescription('Open the item case in this Forum post and claim a deposit.'),
+    .setName('opencase')
+    .setDescription('Open a case in a Forum post and claim an available deposit.')
+    .addChannelOption(option => option.setName('post')
+      .setDescription('Forum post whose public case you want to open')
+      .addChannelTypes(ChannelType.PublicThread)
+      .setRequired(false)),
 
   async execute(interaction, _config, client) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    if (!await isForumPost(interaction.channel)) {
+    if (!interaction.deferred && !await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) return;
+    const post = interaction.options.getChannel('post') || interaction.channel;
+    if (!await isForumPost(post)) {
       return interaction.editReply({
-        content: '❌ **Invalid Location**\nYou can only open a case inside its Forum post.',
+        content: '❌ **Choose a Forum post**\nSelect a Forum post with the `post` option, or run `/opencase` from inside that post.',
         flags: MessageFlags.Ephemeral,
       });
     }
 
     let caseRecord;
     try {
-      caseRecord = await getItemCase(client, interaction.guildId, interaction.channel.parentId, interaction.channel.id);
+      caseRecord = await getItemCase(client, interaction.guildId, post.parentId, post.id);
     } catch (error) {
-      logger.error('Could not read Forum item case:', { guildId: interaction.guildId, threadId: interaction.channel.id, error });
+      logger.error('Could not read Forum item case:', { guildId: interaction.guildId, threadId: post.id, error });
       return interaction.editReply({ content: 'The case could not be loaded right now. Please try again shortly.' });
     }
 
     if (!caseRecord) {
       return interaction.editReply({
-        content: '❌ **No Case Found**\nThere is no item case in this Forum post yet. Deposits are saved to this exact post.',
+        content: '❌ **No Case Found**\nThere is no item case in <#' + post.id + '> yet. Ask an Admin to add one with `/kizicase`.',
       });
     }
 
@@ -152,15 +159,16 @@ export default {
           selectedDepositId = null;
           notice = '';
         } else if (component.customId === 'caseopen_refresh') {
-          notice = 'Case contents refreshed.';
+          caseRecord = await getItemCase(client, interaction.guildId, post.parentId, post.id);
+          notice = caseRecord ? 'Case contents refreshed.' : 'This Forum post no longer has a saved case.';
         } else if (component.customId === 'caseopen_claim') {
           if (!selectedDepositId) {
             notice = 'Select an available deposit first.';
           } else {
             const result = await claimCaseDeposit(client, {
               guildId: interaction.guildId,
-              parentForumId: interaction.channel.parentId,
-              threadId: interaction.channel.id,
+              parentForumId: post.parentId,
+              threadId: post.id,
               depositId: selectedDepositId,
               userId: interaction.user.id,
               username: interaction.user.username,
@@ -172,7 +180,7 @@ export default {
             } else {
               notice = 'This Forum post no longer has a saved case.';
             }
-            caseRecord = result.caseRecord || await getItemCase(client, interaction.guildId, interaction.channel.parentId, interaction.channel.id);
+            caseRecord = result.caseRecord || await getItemCase(client, interaction.guildId, post.parentId, post.id);
             selectedDepositId = null;
           }
         }
@@ -187,9 +195,9 @@ export default {
         page = panel.page;
         await interaction.editReply({ embeds: panel.embeds, components: panel.components });
       } catch (error) {
-        logger.error('Forum case interaction failed:', { guildId: interaction.guildId, threadId: interaction.channel.id, error });
+        logger.error('Forum case interaction failed:', { guildId: interaction.guildId, threadId: post.id, error });
         try {
-          caseRecord = await getItemCase(client, interaction.guildId, interaction.channel.parentId, interaction.channel.id);
+          caseRecord = await getItemCase(client, interaction.guildId, post.parentId, post.id);
           notice = 'This action could not be completed. The case contents have been refreshed.';
           if (caseRecord) {
             panel = buildCasePanel(caseRecord, page, null, notice);
