@@ -1,7 +1,7 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { findInventoryEntry, inventoryEntries, inventoryToken, addInventoryCount, removeInventoryCount } from '../../services/berryInventory.js';
-import { ensureOwnedChests, findOwnedChest, normalizeChestContents, ownedChestChoiceName, storageContentsCount, storageEntryToken } from '../../services/playerChests.js';
+import { ensureOwnedChests, findOwnedChest, normalizeChestContents, ownedChestChoiceName, storageContentsCount, storageEntryToken, syncChestInventoryRecord } from '../../services/playerChests.js';
 
 const actions = [
   { name: 'Store an item', value: 'deposit' },
@@ -136,6 +136,7 @@ export default {
       return interaction.editReply({ content: 'Choose Store, Take an item out, or View chest contents.' });
     }
 
+    syncChestInventoryRecord(account, chest);
     if (!await setEconomyData(client, interaction.guildId, interaction.user.id, account)) {
       await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
       return interaction.editReply({ content: 'I could not save the chest change. Your items were restored where storage allowed it.' });
