@@ -259,10 +259,10 @@ export default {
           : item.available === null
             ? '• **' + item.name + '** — stock could not be verified (requested ' + item.requested + ')'
             : '• **' + item.name + '** — requested ' + item.requested + ', only ' + item.available + ' in stock'
-        ).join('\\n');
+        ).join('\n');
         return interaction.reply({
-          content: 'I could not complete this bundle. Nothing was bought or charged.\\n' + details
-            + '\\nRemove unavailable items or lower their amounts, then try again.',
+          content: 'I could not complete this bundle. Nothing was bought or charged.\n' + details
+            + '\nRemove unavailable items or lower their amounts, then try again.',
           ephemeral: true,
         });
       }
