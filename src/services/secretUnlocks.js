@@ -250,8 +250,8 @@ export async function recordDiscovery(client, guildId, passageId, userId) {
   const passages = await loadPassages(client, guildId);
   const passage = findPassage(passages, passageId);
   if (!passage || !passage.enabled) throw new Error('This Secret Passage is no longer active.');
-  passage.discoveries ||= [];
-  if (passage.discoveries.some(discovery => discovery.userId === userId)) {
+  if (!Array.isArray(passage.discoveries)) passage.discoveries = [];
+  if (passage.discoveries.some(discovery => discovery?.userId === userId)) {
     return { passage, alreadyDiscovered: true };
   }
   passage.discoveries.push({ userId, discoveredAt: Date.now() });
@@ -277,7 +277,7 @@ export async function discoverPassage(client, guild, passage, userId) {
     const currentPassages = await loadPassages(client, guild.id);
     const current = findPassage(currentPassages, passage.id);
     if (!current || !current.enabled) throw new Error('This Secret Passage is no longer active.');
-    if ((current.discoveries || []).some(discovery => discovery.userId === userId)) {
+    if ((Array.isArray(current.discoveries) ? current.discoveries : []).some(discovery => discovery?.userId === userId)) {
       return { passage: current, alreadyDiscovered: true };
     }
     rollback = await grantPassageAccess(guild, current, userId);
