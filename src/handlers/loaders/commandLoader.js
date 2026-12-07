@@ -17,6 +17,11 @@ const HIDDEN_GENERIC_COMMAND_FILES = new Set([
     'firstmsg', 'flip', 'generatepassword', 'hexcolor', 'poll', 'randomuser',
     'roll', 'search', 'serverinfo', 'shorten', 'stats', 'support', 'time',
     'unixtime', 'uptime', 'userinfo', 'weather',
+    // Keep slash search focused on One Piece RP. These standalone features remain
+    // in the source tree, but are not registered as user-facing slash commands.
+    'birthday', 'fight', 'gcreate', 'gdelete', 'gend', 'greroll',
+    'leaderboard', 'level', 'leveladd', 'levelremove', 'levelset', 'rank',
+    'join', 'music', 'nowplaying', 'play', 'queue', 'serverstats',
 ]);
 
 function getSubcommandInfo(commandData) {
