@@ -141,6 +141,23 @@ export async function loadCommands(client) {
     return client.commands;
 }
 
+function normalizeRequiredOptionOrder(command) {
+    const normalizeOptions = (options) => {
+        if (!Array.isArray(options)) return;
+
+        for (const option of options) {
+            normalizeOptions(option.options);
+        }
+
+        const required = options.filter(option => option.required === true);
+        const optional = options.filter(option => option.required !== true);
+        options.splice(0, options.length, ...required, ...optional);
+    };
+
+    normalizeOptions(command.options);
+    return command;
+}
+
 function collectCommandPayloads(client) {
     const commands = [];
     let totalSubcommands = 0;
@@ -161,7 +178,7 @@ function collectCommandPayloads(client) {
         }
 
         registeredNames.add(commandName);
-        const commandJson = command.data.toJSON();
+        const commandJson = normalizeRequiredOptionOrder(command.data.toJSON());
         commands.push(commandJson);
         totalSubcommands += getSubcommandInfo(commandJson).length;
 
