@@ -1,7 +1,7 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import { getEconomyData, setEconomyData } from '../../utils/economy.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
-import { addChestToInventory, findOwnedChest, getPlacedChests, ownedChestChoiceName, savePlacedChests } from '../../services/playerChests.js';
+import { addChestToInventory, findOwnedChest, getPlacedChests, ownedChestChoiceName, restorePlacedChest, savePlacedChests } from '../../services/playerChests.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -43,7 +43,8 @@ export default {
 
     const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
     const originalAccount = structuredClone(account);
-    const chest = findOwnedChest(account, record.chestId, interaction.user.id);
+    const chest = findOwnedChest(account, record.chestId, interaction.user.id)
+      || restorePlacedChest(account, record.chestData, interaction.user.id);
     if (!chest || chest.ownerId !== interaction.user.id || chest.status !== 'placed' || chest.locationId !== location.id) {
       return interaction.editReply({ content: 'Ownership could not be verified. The chest was left in place.' });
     }
