@@ -116,6 +116,9 @@ export async function setEconomyData(client, guildId, userId, data) {
         if (!client.db || typeof client.db.set !== 'function') {
             throw new Error('Database not available');
         }
+        if (typeof client.db.isDegraded === 'function' && client.db.isDegraded()) {
+            throw new Error('Economy updates are paused because persistent PostgreSQL is unavailable');
+        }
 
         const key = getEconomyKey(guildId, userId);
         const normalized = normalizeEconomyData(data, DEFAULT_ECONOMY_DATA);
