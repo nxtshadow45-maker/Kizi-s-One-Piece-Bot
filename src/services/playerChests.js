@@ -9,7 +9,7 @@ export function chestInventoryKey(chestId) {
 }
 
 function inventoryChestName(metadata) {
-  return String(metadata?.name || 'Storage Chest').replace(/^Storage Chest:\\s*/i, '').trim() || 'Storage Chest';
+  return String(metadata?.name || 'Storage Chest').replace(/^Storage Chest:\s*/i, '').trim() || 'Storage Chest';
 }
 
 export function ensureOwnedChests(account, ownerId = null) {
@@ -104,13 +104,13 @@ export function findOwnedChest(account, selector, ownerId = null) {
   const byId = available.find(chest => chest.id === value);
   if (byId) return byId;
 
-  const shortId = value.match(/\\(#([a-f0-9]{4,12})\\)\\s*$/i)?.[1]?.toLowerCase();
+  const shortId = value.match(/\(#([a-f0-9]{4,12})\)\s*$/i)?.[1]?.toLowerCase();
   if (shortId) {
     const matches = available.filter(chest => String(chest.id).toLowerCase().startsWith(shortId));
     if (matches.length === 1) return matches[0];
   }
 
-  const displayName = value.replace(/\\s+[—–-]\\s+(?:placed in Forum|\\d+\\/5 stored)(?:\\s+\\(#.*\\))?$/i, '').trim().toLowerCase();
+  const displayName = value.replace(/\s+[—–-]\s+(?:placed in Forum|\d+\/5 stored)(?:\s+\(#.*\))?$/i, '').trim().toLowerCase();
   const matches = available.filter(chest => String(chest.name || '').trim().toLowerCase() === displayName);
   return matches.length === 1 ? matches[0] : null;
 }
