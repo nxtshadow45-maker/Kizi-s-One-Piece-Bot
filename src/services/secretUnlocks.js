@@ -149,7 +149,8 @@ export function findPassage(passages, passageId) {
 export function matchPassage(passages, channel) {
   if (!channel) return null;
   if (isThread(channel)) {
-    const exact = passages.find(passage => passage.sourceThreadId === channel.id);
+    const exact = passages.find(passage => passage.sourceThreadId === channel.id
+      && passage.sourceChannelId === channel.parentId);
     if (exact) return exact;
     if (channel.parent?.type === ChannelType.GuildForum
       || channel.parentId) {
