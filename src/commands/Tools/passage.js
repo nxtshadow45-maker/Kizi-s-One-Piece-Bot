@@ -87,8 +87,8 @@ function buildDeletePicker(passages, page = 0) {
     .setMinValues(1)
     .setMaxValues(1)
     .addOptions(pageItems.map((passage, index) => ({
-      label: requestChoice(passage) || ('Passage ' + (start + index + 1)),
-      description: ('Source: ' + (passage.sourceName || 'Unknown') + ' • Destination: ' + (passage.destinationName || 'Unknown')).slice(0, 100),
+      label: (requestChoice(passage) + ' [' + (passage.id ? String(passage.id).slice(-8) : 'Passage ' + (start + index + 1)) + ']').slice(0, 100),
+      description: ('Source: ' + (passage.sourceName || 'Unknown') + ' • Destination: ' + (passage.destinationName || 'Unknown') + ' • ' + (passage.enabled ? 'Active' : 'Disabled')).slice(0, 100),
       value: String(start + index),
     })));
   const controls = new ActionRowBuilder().addComponents(
