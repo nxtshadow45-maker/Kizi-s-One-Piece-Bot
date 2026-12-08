@@ -14,7 +14,7 @@ import {
   destinationDescriptor,
   findPassage,
   loadPassages,
-  savePassages,
+  mutatePassages,
   sourceDescriptor,
   discoverPassage,
   matchPassage,
@@ -175,29 +175,22 @@ async function sendDeletePicker(interaction, client) {
           return;
         }
         await component.deferUpdate();
-        const latest = await loadPassages(client, interaction.guildId);
         const fingerprint = passageFingerprint(selectedPassage);
-        let index = latest.findIndex(passage => passageFingerprint(passage) === fingerprint);
-        if (index < 0 && selectedPassage.id != null) {
-          index = latest.findIndex(passage => passage?.id != null && String(passage.id) === String(selectedPassage.id));
-        }
-        if (index < 0) {
+        const removed = await mutatePassages(client, interaction.guildId, latest => {
+          let index = latest.findIndex(passage => passageFingerprint(passage) === fingerprint);
+          if (index < 0 && selectedPassage.id != null) {
+            index = latest.findIndex(passage => passage?.id != null && String(passage.id) === String(selectedPassage.id));
+          }
+          if (index < 0) return { value: null, save: false };
+          return { value: latest.splice(index, 1)[0] };
+        });
+        if (!removed) {
           await InteractionHelper.safeEditReply(interaction, {
             content: 'That saved passage changed while the picker was open, so nothing was deleted. Run the passage delete action again and choose the current entry.',
             embeds: [],
             components: [],
           });
           collector.stop('passage-changed');
-          return;
-        }
-        const [removed] = latest.splice(index, 1);
-        if (!await savePassages(client, interaction.guildId, latest)) {
-          await InteractionHelper.safeEditReply(interaction, {
-            content: 'The passage could not be deleted from persistent storage. Nothing was reported as deleted.',
-            embeds: [],
-            components: [],
-          });
-          collector.stop('save-failed');
           return;
         }
         await InteractionHelper.safeEditReply(interaction, {
@@ -315,52 +308,59 @@ async function confirmAction(interaction, summary, action) {
 async function persistConfiguration(client, guild, existing, sourceInput, destinationType, target, name, parent, enabled) {
   let created = null;
   try {
-    const source = sourceInput
-      ? await sourceDescriptor(sourceInput, guild)
-      : {
-          sourceChannelId: existing.sourceChannelId,
-          sourceThreadId: existing.sourceThreadId || null,
-          sourceName: existing.sourceName,
-          sourceType: existing.sourceType,
-          sourceUrl: existing.sourceUrl,
-        };
-
-    let destination;
     if (destinationType === 'create_private_channel') {
       created = await createPrivateDestination(guild, client, name, parent);
-      destination = await destinationDescriptor(created, guild);
+    }
+    const sourceFromInput = sourceInput ? await sourceDescriptor(sourceInput, guild) : null;
+    let destinationFromInput = null;
+    if (created) {
+      destinationFromInput = await destinationDescriptor(created, guild);
     } else if (target) {
-      destination = await destinationDescriptor(target, guild);
-      if (!matchesDestinationType(destinationType, destination)) {
+      destinationFromInput = await destinationDescriptor(target, guild);
+      if (!matchesDestinationType(destinationType, destinationFromInput)) {
         throw new Error('The selected destination does not match the destination type.');
       }
-    } else if (existing && !destinationType) {
-      destination = {
-        destinationChannelId: existing.destinationChannelId,
-        destinationThreadId: existing.destinationThreadId || null,
-        destinationName: existing.destinationName,
-        destinationType: existing.destinationType,
-        destinationUrl: existing.destinationUrl,
-        privacyNote: existing.privacyNote || '',
-      };
-    } else {
-      throw new Error('Select a destination that matches the destination type.');
     }
 
-    const updated = buildPassage(source, destination, existing);
-    if (enabled !== null && enabled !== undefined) updated.enabled = enabled;
-    const passages = await loadPassages(client, guild.id);
-    const index = existing ? passages.findIndex(passage => passage?.id != null
-      && String(passage.id) === String(existing.id)) : -1;
-    const duplicateSource = passages.find((passage, passageIndex) => passageIndex !== index
-      && passage.sourceChannelId === updated.sourceChannelId
-      && (passage.sourceThreadId || null) === (updated.sourceThreadId || null));
-    if (duplicateSource) throw new Error('That source location already has a configured passage. Edit the existing passage instead.');
-    if (index >= 0) passages[index] = updated;
-    else passages.push(updated);
-    if (!await savePassages(client, guild.id, passages)) {
-      throw new Error('The passage could not be saved to persistent storage.');
-    }
+    const updated = await mutatePassages(client, guild.id, passages => {
+      const index = existing
+        ? passages.findIndex(passage => passage?.id != null && String(passage.id) === String(existing.id))
+        : -1;
+      if (existing && index < 0) {
+        throw new Error('That passage changed while the review was open. Run /passage list and select the current entry again.');
+      }
+      const current = index >= 0 ? passages[index] : null;
+      const source = sourceFromInput || (current && {
+        sourceChannelId: current.sourceChannelId,
+        sourceThreadId: current.sourceThreadId || null,
+        sourceName: current.sourceName,
+        sourceType: current.sourceType,
+        sourceUrl: current.sourceUrl,
+      });
+      if (!source) throw new Error('Select a source location.');
+
+      const destination = destinationFromInput || (current && {
+        destinationChannelId: current.destinationChannelId,
+        destinationThreadId: current.destinationThreadId || null,
+        destinationName: current.destinationName,
+        destinationType: current.destinationType,
+        destinationUrl: current.destinationUrl,
+        privacyNote: current.privacyNote || '',
+      });
+      if (!destination) throw new Error('Select a destination that matches the destination type.');
+
+      const next = buildPassage(source, destination, current);
+      if (enabled !== null && enabled !== undefined) next.enabled = enabled;
+      const duplicateSource = passages.find((passage, passageIndex) => passageIndex !== index
+        && String(passage?.sourceChannelId) === String(next.sourceChannelId)
+        && String(passage?.sourceThreadId || '') === String(next.sourceThreadId || ''));
+      if (duplicateSource) {
+        throw new Error('That source location already has a configured passage. Edit the existing passage instead.');
+      }
+      if (index >= 0) passages[index] = next;
+      else passages.push(next);
+      return { value: next };
+    });
     return { updated, created };
   } catch (error) {
     if (created) await created.delete('Secret Passage config could not be saved').catch(() => {});
@@ -507,12 +507,13 @@ export default {
         return confirmAction(interaction,
           '**Passage:** ' + existing.sourceName + ' → ' + existing.destinationName + '\n**New status:** ' + (enabled ? 'Active' : 'Disabled'),
           async () => {
-            const current = await loadPassages(client, interaction.guildId);
-            const passage = findPassage(current, passageId);
-            if (!passage) throw new Error('That passage changed while the command was open. Run /passage list, then select the current entry again.');
-            passage.enabled = enabled;
-            passage.updatedAt = Date.now();
-            if (!await savePassages(client, interaction.guildId, current)) throw new Error('Could not save the passage status.');
+            const passage = await mutatePassages(client, interaction.guildId, latest => {
+              const current = findPassage(latest, passageId);
+              if (!current) throw new Error('That passage changed while the command was open. Run /passage list, then select the current entry again.');
+              current.enabled = enabled;
+              current.updatedAt = Date.now();
+              return { value: current };
+            });
             return 'Passage **' + passage.sourceName + ' → ' + passage.destinationName + '** is now ' + (enabled ? 'active.' : 'disabled.');
           });
       }
@@ -577,7 +578,7 @@ export default {
         return confirmAction(interaction, summary, async () => {
           const latest = await loadPassages(client, interaction.guildId);
           const current = existing ? findPassage(latest, passageId) : null;
-          if (existing && !current) throw new Error('That Secret Passage no longer exists.');
+          if (existing && !current) throw new Error('That passage changed while the review was open. Run /passage list and select the current entry again.');
           let typeForSave = destinationType || undefined;
           if (!typeForSave && target) {
             const descriptor = await destinationDescriptor(target, interaction.guild);
