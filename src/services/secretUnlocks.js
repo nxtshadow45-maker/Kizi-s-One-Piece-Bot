@@ -9,11 +9,30 @@ const localLocks = new Set();
 const channelPermissions = ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'SendMessagesInThreads'];
 
 export async function loadPassages(client, guildId) {
-  const value = await client.db.get(storageKey(guildId), []);
-  return Array.isArray(value) ? value : [];
+  const key = storageKey(guildId);
+  // A regular get() can quietly return its default when the database is unavailable.
+  // That made configured passages look like an empty list and caused stale-ID errors.
+  const value = typeof client.db?.getStrict === 'function'
+    ? await client.db.getStrict(key, null)
+    : await client.db.get(key, null);
+  if (value === null || value === undefined) return [];
+
+  let passages = value;
+  if (typeof passages === 'string') {
+    try {
+      passages = JSON.parse(passages);
+    } catch {
+      throw new Error('Saved Secret Passage data could not be read. No passages were changed.');
+    }
+  }
+  if (!Array.isArray(passages)) {
+    throw new Error('Saved Secret Passage data is invalid. No passages were changed.');
+  }
+  return passages;
 }
 
 export async function savePassages(client, guildId, passages) {
+  if (!Array.isArray(passages)) throw new TypeError('Secret Passages must be saved as a list.');
   return (await client.db.set(storageKey(guildId), passages)) !== false;
 }
 
