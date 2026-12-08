@@ -36,6 +36,52 @@ export async function savePassages(client, guildId, passages) {
   return (await client.db.set(storageKey(guildId), passages)) !== false;
 }
 
+async function withPassageWriteLock(client, guildId, operation) {
+  if (typeof client.db?.setIfAbsent !== 'function') {
+    throw new Error('Passage storage cannot safely coordinate updates. No changes were made.');
+  }
+
+  const key = 'cache:secret-passage-write:' + guildId;
+  const token = randomUUID();
+  const deadline = Date.now() + 10000;
+  let acquired = false;
+  while (!acquired) {
+    const result = await client.db.setIfAbsent(key, token, 30);
+    if (result === null) {
+      throw new Error('Persistent passage storage is unavailable. No changes were made.');
+    }
+    acquired = result === true;
+    if (acquired) break;
+    if (Date.now() >= deadline) {
+      throw new Error('Another passage update is still running. Try again in a few seconds.');
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+
+  try {
+    return await operation();
+  } finally {
+    const currentOwner = await client.db.get(key, null).catch(() => null);
+    if (currentOwner === token) {
+      await client.db.delete(key).catch(() => {});
+    }
+  }
+}
+
+export async function mutatePassages(client, guildId, mutator) {
+  if (typeof mutator !== 'function') throw new TypeError('Passage update must be a function.');
+  return withPassageWriteLock(client, guildId, async () => {
+    const passages = await loadPassages(client, guildId);
+    const result = await mutator(passages);
+    if (result?.save !== false && !await savePassages(client, guildId, passages)) {
+      throw new Error('The passage list could not be saved to persistent storage.');
+    }
+    return result && Object.prototype.hasOwnProperty.call(result, 'value')
+      ? result.value
+      : result;
+  });
+}
+
 function isThread(channel) {
   return Boolean(channel?.isThread?.());
 }
@@ -168,22 +214,24 @@ export function findPassage(passages, passageId) {
     && String(passage.id) === selectedId) || null;
 }
 
+function sameChannelId(left, right) {
+  return left !== null && left !== undefined && right !== null && right !== undefined
+    && String(left) === String(right);
+}
+
 export function matchPassage(passages, channel) {
-  if (!channel) return null;
+  if (!channel || !Array.isArray(passages)) return null;
   if (isThread(channel)) {
-    const exact = passages.find(passage => passage.sourceThreadId === channel.id
-      && passage.sourceChannelId === channel.parentId);
+    const parentId = channel.parentId || channel.parent?.id || null;
+    const exact = passages.find(passage => sameChannelId(passage?.sourceThreadId, channel.id));
     if (exact) return exact;
-    if (channel.parent?.type === ChannelType.GuildForum
-      || channel.parentId) {
-      return passages.find(passage =>
-        !passage.sourceThreadId && passage.sourceChannelId === channel.parentId,
-      ) || null;
-    }
-    return null;
+
+    return passages.find(passage =>
+      !passage?.sourceThreadId && sameChannelId(passage?.sourceChannelId, parentId),
+    ) || null;
   }
   return passages.find(passage =>
-    !passage.sourceThreadId && passage.sourceChannelId === channel.id,
+    !passage?.sourceThreadId && sameChannelId(passage?.sourceChannelId, channel.id),
   ) || null;
 }
 
@@ -270,19 +318,17 @@ export async function grantPassageAccess(guild, passage, userId) {
 }
 
 export async function recordDiscovery(client, guildId, passageId, userId) {
-  const passages = await loadPassages(client, guildId);
-  const passage = findPassage(passages, passageId);
-  if (!passage || !passage.enabled) throw new Error('This Secret Passage is no longer active.');
-  if (!Array.isArray(passage.discoveries)) passage.discoveries = [];
-  if (passage.discoveries.some(discovery => discovery?.userId === userId)) {
-    return { passage, alreadyDiscovered: true };
-  }
-  passage.discoveries.push({ userId, discoveredAt: Date.now() });
-  passage.updatedAt = Date.now();
-  if (!await savePassages(client, guildId, passages)) {
-    throw new Error('The discovery could not be saved.');
-  }
-  return { passage, alreadyDiscovered: false };
+  return mutatePassages(client, guildId, passages => {
+    const passage = findPassage(passages, passageId);
+    if (!passage || !passage.enabled) throw new Error('This Secret Passage is no longer active.');
+    if (!Array.isArray(passage.discoveries)) passage.discoveries = [];
+    if (passage.discoveries.some(discovery => discovery?.userId === userId)) {
+      return { value: { passage, alreadyDiscovered: true }, save: false };
+    }
+    passage.discoveries.push({ userId, discoveredAt: Date.now() });
+    passage.updatedAt = Date.now();
+    return { value: { passage, alreadyDiscovered: false } };
+  });
 }
 
 export async function discoverPassage(client, guild, passage, userId) {
