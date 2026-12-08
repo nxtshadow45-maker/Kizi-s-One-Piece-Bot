@@ -6,6 +6,7 @@ import {
   EmbedBuilder,
   MessageFlags,
   SlashCommandBuilder,
+  StringSelectMenuBuilder,
 } from 'discord.js';
 import {
   buildPassage,
@@ -58,6 +59,175 @@ function matchesDestinationType(type, descriptor) {
   if (type === 'private_forum') return descriptor.destinationType === 'Private Forum';
   if (type === 'forum_post') return descriptor.destinationType === 'Forum post (whole parent Forum)';
   return false;
+}
+
+
+function passageFingerprint(passage) {
+  return JSON.stringify([
+    passage?.id == null ? '' : String(passage.id),
+    passage?.sourceChannelId || '',
+    passage?.sourceThreadId || '',
+    passage?.destinationChannelId || '',
+    passage?.destinationThreadId || '',
+    passage?.sourceName || '',
+    passage?.destinationName || '',
+    passage?.createdAt || '',
+  ]);
+}
+
+function buildDeletePicker(passages, page = 0) {
+  const pageSize = 25;
+  const pageCount = Math.max(1, Math.ceil(passages.length / pageSize));
+  const safePage = Math.max(0, Math.min(pageCount - 1, page));
+  const start = safePage * pageSize;
+  const pageItems = passages.slice(start, start + pageSize);
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId('passage_delete_select')
+    .setPlaceholder('Choose a passage to delete')
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(pageItems.map((passage, index) => ({
+      label: (requestChoice(passage) + ' [' + (passage.id ? String(passage.id).slice(-8) : 'Passage ' + (start + index + 1)) + ']').slice(0, 100),
+      description: ('Source: ' + (passage.sourceName || 'Unknown') + ' • Destination: ' + (passage.destinationName || 'Unknown') + ' • ' + (passage.enabled ? 'Active' : 'Disabled')).slice(0, 100),
+      value: String(start + index),
+    })));
+  const controls = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('passage_delete_prev').setLabel('Previous').setStyle(ButtonStyle.Secondary).setDisabled(safePage === 0),
+    new ButtonBuilder().setCustomId('passage_delete_next').setLabel('Next').setStyle(ButtonStyle.Secondary).setDisabled(safePage >= pageCount - 1),
+    new ButtonBuilder().setCustomId('passage_delete_cancel').setLabel('Cancel').setStyle(ButtonStyle.Danger),
+  );
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle('Delete a Secret Passage')
+    .setDescription('Select any configured passage below. The list contains ' + passages.length + ' passage(s), across ' + pageCount + ' page(s).\nPage ' + (safePage + 1) + ' of ' + pageCount + '.');
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), controls], page: safePage };
+}
+
+async function sendDeletePicker(interaction, client) {
+  const passages = await loadPassages(client, interaction.guildId);
+  if (!passages.length) {
+    return InteractionHelper.safeEditReply(interaction, { content: 'No Secret Passages are configured.' });
+  }
+
+  let page = 0;
+  let selectedIndex = null;
+  let selectedPassage = null;
+  let panel = buildDeletePicker(passages, page);
+  await InteractionHelper.safeEditReply(interaction, { content: '', embeds: panel.embeds, components: panel.components });
+  const message = await interaction.fetchReply();
+  const collector = message.createMessageComponentCollector({
+    time: 120000,
+    filter: component => component.user.id === interaction.user.id,
+  });
+
+  collector.on('collect', async component => {
+    try {
+      if (component.isStringSelectMenu() && component.customId === 'passage_delete_select') {
+        selectedIndex = Number(component.values[0]);
+        selectedPassage = Number.isInteger(selectedIndex) ? passages[selectedIndex] : null;
+        if (!selectedPassage) {
+          await component.update({ content: 'This passage entry is no longer in the list. Run the delete action again.', embeds: [], components: [] });
+          collector.stop('stale-selection');
+          return;
+        }
+        const review = new EmbedBuilder()
+          .setColor(0xed4245)
+          .setTitle('Confirm passage deletion')
+          .setDescription(
+            '**Source:** ' + (selectedPassage.sourceName || 'Unknown source') +
+            '\n**Destination:** ' + (selectedPassage.destinationName || 'Unknown destination') +
+            '\n**Status:** ' + (selectedPassage.enabled ? 'Active' : 'Disabled') +
+            '\n\nThis removes the saved passage and prevents future discoveries. Previously granted access is not revoked.',
+          );
+        const buttons = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('passage_delete_confirm').setLabel('Delete passage').setStyle(ButtonStyle.Danger),
+          new ButtonBuilder().setCustomId('passage_delete_back').setLabel('Back to list').setStyle(ButtonStyle.Secondary),
+        );
+        await component.update({ content: '', embeds: [review], components: [buttons] });
+        return;
+      }
+
+      if (component.customId === 'passage_delete_prev' || component.customId === 'passage_delete_next') {
+        page += component.customId === 'passage_delete_next' ? 1 : -1;
+        panel = buildDeletePicker(passages, page);
+        await component.update({ content: '', embeds: panel.embeds, components: panel.components });
+        return;
+      }
+
+      if (component.customId === 'passage_delete_cancel') {
+        await component.update({ content: 'Passage deletion cancelled.', embeds: [], components: [] });
+        collector.stop('cancelled');
+        return;
+      }
+
+      if (component.customId === 'passage_delete_back') {
+        selectedIndex = null;
+        selectedPassage = null;
+        panel = buildDeletePicker(passages, page);
+        await component.update({ content: '', embeds: panel.embeds, components: panel.components });
+        return;
+      }
+
+      if (component.customId === 'passage_delete_confirm') {
+        if (!selectedPassage) {
+          await component.update({ content: 'Choose a passage from the list first.', embeds: [], components: [] });
+          collector.stop('missing-selection');
+          return;
+        }
+        await component.deferUpdate();
+        const latest = await loadPassages(client, interaction.guildId);
+        const fingerprint = passageFingerprint(selectedPassage);
+        let index = latest.findIndex(passage => passageFingerprint(passage) === fingerprint);
+        if (index < 0 && selectedPassage.id != null) {
+          index = latest.findIndex(passage => passage?.id != null && String(passage.id) === String(selectedPassage.id));
+        }
+        if (index < 0) {
+          await InteractionHelper.safeEditReply(interaction, {
+            content: 'That saved passage changed while the picker was open, so nothing was deleted. Run the passage delete action again and choose the current entry.',
+            embeds: [],
+            components: [],
+          });
+          collector.stop('passage-changed');
+          return;
+        }
+        const [removed] = latest.splice(index, 1);
+        if (!await savePassages(client, interaction.guildId, latest)) {
+          await InteractionHelper.safeEditReply(interaction, {
+            content: 'The passage could not be deleted from persistent storage. Nothing was reported as deleted.',
+            embeds: [],
+            components: [],
+          });
+          collector.stop('save-failed');
+          return;
+        }
+        await InteractionHelper.safeEditReply(interaction, {
+          content: 'Deleted **' + (removed.sourceName || 'Unknown source') + ' → ' + (removed.destinationName || 'Unknown destination') + '**.',
+          embeds: [],
+          components: [],
+          allowedMentions: { parse: [] },
+        });
+        collector.stop('deleted');
+      }
+    } catch (error) {
+      logger.error('Secret Passage delete picker failed:', { guildId: interaction.guildId, error });
+      await InteractionHelper.safeEditReply(interaction, {
+        content: error?.message || 'The passage list could not be updated. No passage was deleted.',
+        embeds: [],
+        components: [],
+      }).catch(() => {});
+      collector.stop('error');
+    }
+  });
+
+  collector.on('end', (_collected, reason) => {
+    if (reason === 'time') {
+      InteractionHelper.safeEditReply(interaction, {
+        content: 'Passage selection expired. No passage was deleted.',
+        embeds: [],
+        components: [],
+      }).catch(() => {});
+    }
+  });
 }
 
 async function sendList(interaction, client, page) {
@@ -286,8 +456,7 @@ export default {
     .addSubcommand(sub => sub.setName('toggle').setDescription('Enable or disable a configured passage.')
       .addStringOption(option => option.setName('passage').setDescription('Passage to update').setAutocomplete(true).setRequired(true))
       .addBooleanOption(option => option.setName('enabled').setDescription('Enable this passage').setRequired(true)))
-    .addSubcommand(sub => sub.setName('delete').setDescription('Delete a configured passage.')
-      .addStringOption(option => option.setName('passage').setDescription('Passage to delete').setAutocomplete(true).setRequired(true))),
+    .addSubcommand(sub => sub.setName('delete').setDescription('Choose a passage from the full list and delete it.')),
 
   async autocomplete(interaction, client) {
     if (interaction.user.id !== SECRET_PASSAGE_OWNER_ID) return interaction.respond([]);
@@ -296,7 +465,7 @@ export default {
     return interaction.respond(passages
       .filter(passage => (passage.id + ' ' + passage.sourceName + ' ' + passage.destinationName).toLowerCase().includes(focused))
       .slice(0, 25)
-      .map(passage => ({ name: requestChoice(passage), value: passage.id })));
+      .map(passage => ({ name: requestChoice(passage), value: String(passage.id) })));
   },
 
   async execute(interaction, _config, client) {
@@ -314,6 +483,8 @@ export default {
       if (action === 'list') {
         return sendList(interaction, client, interaction.options.getInteger('page') || 1);
       }
+
+      if (action === 'delete') return sendDeletePicker(interaction, client);
 
       const passages = await loadPassages(client, interaction.guildId);
       const passageId = getPassageId(interaction);
@@ -334,20 +505,6 @@ export default {
             passage.updatedAt = Date.now();
             if (!await savePassages(client, interaction.guildId, current)) throw new Error('Could not save the passage status.');
             return 'Passage **' + passage.sourceName + ' → ' + passage.destinationName + '** is now ' + (enabled ? 'active.' : 'disabled.');
-          });
-      }
-
-      if (action === 'delete') {
-        return confirmAction(interaction,
-          '**Delete passage:** ' + existing.sourceName + ' → ' + existing.destinationName +
-          '\nThis removes the saved relationship and stops future discoveries. Previously granted Discord access is not automatically revoked.',
-          async () => {
-            const current = await loadPassages(client, interaction.guildId);
-            const index = current.findIndex(passage => passage.id === passageId);
-            if (index < 0) throw new Error('That Secret Passage no longer exists.');
-            const [removed] = current.splice(index, 1);
-            if (!await savePassages(client, interaction.guildId, current)) throw new Error('Could not delete the passage from persistent storage.');
-            return 'Deleted the Secret Passage relationship for **' + removed.sourceName + '**.';
           });
       }
 

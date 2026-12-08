@@ -143,7 +143,10 @@ export async function createPrivateDestination(guild, client, name, parent = nul
 }
 
 export function findPassage(passages, passageId) {
-  return passages.find(passage => passage?.id === passageId) || null;
+  if (passageId === null || passageId === undefined || String(passageId).trim() === '') return null;
+  const selectedId = String(passageId);
+  return passages.find(passage => passage?.id !== null && passage?.id !== undefined
+    && String(passage.id) === selectedId) || null;
 }
 
 export function matchPassage(passages, channel) {
