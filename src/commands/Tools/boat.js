@@ -74,10 +74,6 @@ export default {
         .setDescription('Choose a destination channel, Forum, post, or thread')
         .addChannelTypes(...JOURNEY_CHANNEL_TYPES)
         .setRequired(true))
-      .addChannelOption(option => option.setName('category')
-        .setDescription('Pick the server category that contains your Sailing Forum')
-        .addChannelTypes(ChannelType.GuildCategory)
-        .setRequired(true))
       .addChannelOption(option => option.setName('forum')
         .setDescription('Pick the Forum where the Sailing Seas post will be created')
         .addChannelTypes(ChannelType.GuildForum)
@@ -220,21 +216,19 @@ export default {
     const fromChannel = interaction.options.getChannel('from');
     const toChannel = interaction.options.getChannel('to');
     const boatId = interaction.options.getString('boat');
-    const category = interaction.options.getChannel('category');
     const forum = interaction.options.getChannel('forum');
     const crewName = interaction.options.getString('crew_name')?.trim();
     const marineSquadName = interaction.options.getString('marine_squad')?.trim();
-    if (!fromChannel || !toChannel || !boatId || !category || !forum) {
-      return replyAfterDefer(interaction, 'Choose a ship, both journey locations, and the Sailing Forum and category.');
+    if (!fromChannel || !toChannel || !boatId || !forum) {
+      return replyAfterDefer(interaction, 'Choose a ship, both journey locations, and the Sailing Forum.');
     }
     if (Boolean(crewName) === Boolean(marineSquadName)) {
       return replyAfterDefer(interaction, 'Enter either a crew name or a Marine Squad name, but not both.');
     }
     const groupType = marineSquadName ? 'Marine Squad' : 'Crew';
     const groupName = marineSquadName || crewName;
-    if (category.type !== ChannelType.GuildCategory || category.guildId !== guildId
-      || forum.type !== ChannelType.GuildForum || forum.guildId !== guildId || forum.parentId !== category.id) {
-      return replyAfterDefer(interaction, 'Choose a Forum inside the category you selected in this server.');
+    if (forum.type !== ChannelType.GuildForum || forum.guildId !== guildId) {
+      return replyAfterDefer(interaction, 'Choose a Forum in this server for the Sailing Seas post.');
     }
     if (!isJourneyLocation(fromChannel, guildId) || !isJourneyLocation(toChannel, guildId)) {
       return replyAfterDefer(interaction, 'Choose server text channels, Forums, Forum posts, or threads for both journey locations.');
@@ -266,7 +260,7 @@ export default {
       crewName: groupName,
       marineSquadName: marineSquadName || null,
       groupType,
-      categoryId: category.id,
+      categoryId: forum.parentId || null,
       forumId: forum.id,
       status: cfg.manualChannelId ? 'pending' : 'traveling',
       progress: 0,
