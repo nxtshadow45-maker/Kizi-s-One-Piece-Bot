@@ -230,7 +230,7 @@ async function sendDeletePicker(interaction, client) {
   });
 }
 
-async function sendList(interaction, client, page) {
+async function sendList(interaction, client, page, notice = '') {
   const passages = await loadPassages(client, interaction.guildId);
   const pageSize = 10;
   const pageCount = Math.max(1, Math.ceil(passages.length / pageSize));
@@ -261,7 +261,7 @@ async function sendList(interaction, client, page) {
     .setTitle('⚓ SECRET PASSAGE CONFIGURATION')
     .setDescription(passages.length ? 'Page ' + safePage + ' of ' + pageCount + ' · ' + passages.length + ' configured passage(s).' : 'No Secret Passages are configured.')
     .addFields(fields.length ? fields : [{ name: 'Passages', value: 'None configured.' }]);
-  return InteractionHelper.safeEditReply(interaction, { embeds: [embed] });
+  return InteractionHelper.safeEditReply(interaction, { content: notice, embeds: [embed] });
 }
 
 async function confirmAction(interaction, summary, action) {
@@ -350,7 +350,8 @@ async function persistConfiguration(client, guild, existing, sourceInput, destin
     const updated = buildPassage(source, destination, existing);
     if (enabled !== null && enabled !== undefined) updated.enabled = enabled;
     const passages = await loadPassages(client, guild.id);
-    const index = existing ? passages.findIndex(passage => passage.id === existing.id) : -1;
+    const index = existing ? passages.findIndex(passage => passage?.id != null
+      && String(passage.id) === String(existing.id)) : -1;
     const duplicateSource = passages.find((passage, passageIndex) => passageIndex !== index
       && passage.sourceChannelId === updated.sourceChannelId
       && (passage.sourceThreadId || null) === (updated.sourceThreadId || null));
@@ -465,7 +466,10 @@ export default {
     return interaction.respond(passages
       .filter(passage => (passage.id + ' ' + passage.sourceName + ' ' + passage.destinationName).toLowerCase().includes(focused))
       .slice(0, 25)
-      .map(passage => ({ name: requestChoice(passage), value: String(passage.id) })));
+      .map(passage => ({
+        name: (requestChoice(passage) + ' [' + String(passage.id).slice(-8) + ']').slice(0, 100),
+        value: String(passage.id),
+      })));
   },
 
   async execute(interaction, _config, client) {
@@ -490,7 +494,12 @@ export default {
       const passageId = getPassageId(interaction);
       const existing = passageId ? findPassage(passages, passageId) : null;
       if (passageId && !existing) {
-        return InteractionHelper.safeEditReply(interaction, { content: 'That Secret Passage no longer exists.' });
+        return sendList(
+          interaction,
+          client,
+          1,
+          'That passage selection is out of date. Here is the current list; run /passage edit and choose the passage again.',
+        );
       }
 
       if (action === 'toggle') {
@@ -500,7 +509,7 @@ export default {
           async () => {
             const current = await loadPassages(client, interaction.guildId);
             const passage = findPassage(current, passageId);
-            if (!passage) throw new Error('That Secret Passage no longer exists.');
+            if (!passage) throw new Error('That passage changed while the command was open. Run /passage list, then select the current entry again.');
             passage.enabled = enabled;
             passage.updatedAt = Date.now();
             if (!await savePassages(client, interaction.guildId, current)) throw new Error('Could not save the passage status.');
