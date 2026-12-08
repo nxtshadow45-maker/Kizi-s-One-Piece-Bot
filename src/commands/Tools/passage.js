@@ -15,9 +15,12 @@ import {
   loadPassages,
   savePassages,
   sourceDescriptor,
+  discoverPassage,
+  matchPassage,
   SECRET_PASSAGE_OWNER_ID,
 } from '../../services/secretUnlocks.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { logger } from '../../utils/logger.js';
 
 const SOURCE_TYPES = [ChannelType.GuildText, ChannelType.GuildForum, ChannelType.PublicThread];
 const DESTINATION_TYPES = [
@@ -194,10 +197,76 @@ async function persistConfiguration(client, guild, existing, sourceInput, destin
   }
 }
 
+async function executeDiscovery(interaction, client) {
+  if (interaction.user.bot) {
+    return interaction.reply({ content: 'Bots cannot discover Secret Passages.', flags: MessageFlags.Ephemeral });
+  }
+  if (!await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) return;
+  const channelUrl = passage => 'https://discord.com/channels/' + interaction.guildId + '/' + (passage.destinationThreadId || passage.destinationChannelId);
+
+  try {
+    const passages = await loadPassages(client, interaction.guildId);
+    const passage = matchPassage(passages, interaction.channel);
+    if (!passage || !passage.enabled) {
+      return InteractionHelper.safeEditReply(interaction, {
+        content: '**🔍 No Secret Passage Found**\nThere doesn’t appear to be anything unusual about this location.\n\nThere are no configured secret passages here.',
+      });
+    }
+    if ((passage.discoveries || []).some(discovery => discovery.userId === interaction.user.id)) {
+      return InteractionHelper.safeEditReply(interaction, {
+        content: '**🔓 You already discovered this passage.**\n[Enter ' + passage.destinationName + '](' + channelUrl(passage) + ')',
+        allowedMentions: { parse: [] },
+      });
+    }
+
+    const result = await discoverPassage(client, interaction.guild, passage, interaction.user.id);
+    const link = channelUrl(result.passage);
+    if (result.alreadyDiscovered) {
+      return InteractionHelper.safeEditReply(interaction, {
+        content: '**🔓 You already discovered this passage.**\n[Enter ' + result.passage.destinationName + '](' + link + ')',
+        allowedMentions: { parse: [] },
+      });
+    }
+
+    const discoveryNumber = result.passage.discoveries.length;
+    const destinationNote = result.passage.privacyNote ? '\n\nℹ️ ' + result.passage.privacyNote : '';
+    await InteractionHelper.safeEditReply(interaction, {
+      content: '**🔓 Hidden Passage Discovered!**\nYour exploration has revealed a hidden passage.\n\nYou have discovered: **' +
+        result.passage.destinationName + '**\nYou have been granted access to the location.\n\n[Enter Location](' +
+        link + ')' + destinationNote,
+      allowedMentions: { parse: [] },
+    });
+
+    try {
+      const owner = await client.users.fetch(SECRET_PASSAGE_OWNER_ID);
+      const sourceId = result.passage.sourceThreadId || result.passage.sourceChannelId;
+      const embed = new EmbedBuilder()
+        .setColor(0x2ecc71)
+        .setTitle('🔓 SECRET PASSAGE DISCOVERED')
+        .setDescription('A player has discovered a configured hidden passage.')
+        .addFields(
+          { name: 'Player', value: '<@' + interaction.user.id + '> (' + interaction.user.username + ')', inline: false },
+          { name: 'Source', value: '[' + result.passage.sourceName + '](https://discord.com/channels/' + interaction.guildId + '/' + sourceId + ')', inline: true },
+          { name: 'Destination', value: '[' + result.passage.destinationName + '](' + link + ')', inline: true },
+          { name: 'Discovery', value: '#' + discoveryNumber, inline: true },
+        )
+        .setTimestamp();
+      await owner.send({ embeds: [embed], allowedMentions: { users: [interaction.user.id], parse: [] } });
+    } catch (error) {
+      logger.warn('Secret Passage discovery notification could not be sent to the owner:', error.message);
+    }
+  } catch (error) {
+    return InteractionHelper.safeEditReply(interaction, {
+      content: error?.message || 'I could not check this Secret Passage. No access was granted.',
+    });
+  }
+}
+
 export default {
   data: new SlashCommandBuilder()
-    .setName('unlockchoose')
-    .setDescription('Configure and manage Secret Passages (owner only).')
+    .setName('passage')
+    .setDescription('Discover and manage Secret Passages.')
+    .addSubcommand(sub => sub.setName('discover').setDescription('Search this location for a configured Secret Passage.'))
     .addSubcommand(sub => sub.setName('add').setDescription('Create a Secret Passage relationship.')
       .addChannelOption(option => option.setName('source').setDescription('Text channel, Forum, or specific Forum post').addChannelTypes(...SOURCE_TYPES).setRequired(true))
       .addStringOption(option => option.setName('destination_type').setDescription('Choose the private destination').addChoices(...destinationChoices).setRequired(true))
@@ -232,14 +301,15 @@ export default {
 
   async execute(interaction, _config, client) {
     if (!interaction.inGuild()) {
-      return interaction.reply({ content: 'Use /unlockchoose inside the server.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Use /passage inside the server.', flags: MessageFlags.Ephemeral });
     }
+    const action = interaction.options.getSubcommand();
+    if (action === 'discover') return executeDiscovery(interaction, client);
     if (interaction.user.id !== SECRET_PASSAGE_OWNER_ID) {
-      return interaction.reply({ content: 'Only the configured bot owner can use /unlockchoose.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the configured bot owner can manage passages with /passage.', flags: MessageFlags.Ephemeral });
     }
     if (!await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) return;
 
-    const action = interaction.options.getSubcommand();
     try {
       if (action === 'list') {
         return sendList(interaction, client, interaction.options.getInteger('page') || 1);
