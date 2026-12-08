@@ -465,7 +465,7 @@ export default {
     return interaction.respond(passages
       .filter(passage => (passage.id + ' ' + passage.sourceName + ' ' + passage.destinationName).toLowerCase().includes(focused))
       .slice(0, 25)
-      .map(passage => ({ name: requestChoice(passage), value: String(passage.id) }));
+      .map(passage => ({ name: requestChoice(passage), value: String(passage.id) })));
   },
 
   async execute(interaction, _config, client) {
