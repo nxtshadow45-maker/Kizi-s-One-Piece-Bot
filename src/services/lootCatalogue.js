@@ -2698,17 +2698,6 @@ export const LOOT_CATALOGUE = Object.freeze([
     "kind": "devil_fruit",
     "fruitClass": "Mythical Zoan",
     "staffApprovalRequired": false
-  },
-  {
-    "id": "fruit:god_fruit:241",
-    "name": "Gomu Gomu no Mi (Hito Hito no Mi, Model: Nika)",
-    "category": "God Fruit / Mythical Zoan",
-    "rarity": "devil_fruit",
-    "value": null,
-    "valueText": "Priceless / Cannot Be Sold",
-    "kind": "devil_fruit",
-    "fruitClass": "God Fruit",
-    "staffApprovalRequired": true
   }
 ].map(Object.freeze));
 
@@ -2740,7 +2729,6 @@ export const DEVIL_FRUIT_DROP_CHANCES = Object.freeze({
   Logia: 0.01,
   'Special Paramecia': 0.0075,
   'Mythical Zoan': 0.0025,
-  'God Fruit': 0.0005,
 });
 
 export const SECRET_LOOT_DROP_CHANCES = Object.freeze({
