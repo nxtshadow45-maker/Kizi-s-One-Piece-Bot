@@ -1,7 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { formatCurrency, getEconomyData } from '../../utils/economy.js';
 import { adjustBerries, isConfiguredOwner, isStaff } from '../../services/berryRpg.js';
-import { inventoryEntries } from '../../services/berryInventory.js';
 import {
   buildLeaderboardPayload,
   collectBerryLeaderboard,
@@ -19,9 +18,7 @@ export default {
     .addSubcommand(sub => sub.setName('leaderboard').setDescription('Show the richest characters in this server.'))
     .addSubcommand(sub => sub.setName('give').setDescription('Give a member Berries (owner only).')
       .addUserOption(option => option.setName('user').setDescription('Member receiving Berries').setRequired(true))
-      .addIntegerOption(option => option.setName('amount').setDescription('Whole number of Berries').setMinValue(1).setRequired(true)))
-    .addSubcommand(sub => sub.setName('inventory').setDescription('See items in a member’s inventory.')
-      .addUserOption(option => option.setName('user').setDescription('Member whose inventory to check'))),
+      .addIntegerOption(option => option.setName('amount').setDescription('Whole number of Berries').setMinValue(1).setRequired(true))),
 
   async execute(interaction, config, client) {
     const action = interaction.options.getSubcommand();
@@ -52,19 +49,6 @@ export default {
       const user = interaction.options.getUser('user') || interaction.user;
       const account = await getEconomyData(client, interaction.guildId, user.id);
       return interaction.reply({ content: '<:Berry:1573798988988031087> **' + user.username + '** has **' + formatCurrency(account.wallet) + '**.', ephemeral: true });
-    }
-
-    if (action === 'inventory') {
-      const user = interaction.options.getUser('user') || interaction.user;
-      if (user.id !== interaction.user.id && !isStaff(interaction)) {
-        return interaction.reply({ content: 'You can view only your own inventory. Staff can view another member’s inventory.', ephemeral: true });
-      }
-      const account = await getEconomyData(client, interaction.guildId, user.id);
-      const items = inventoryEntries(account);
-      const lines = items.map(item => '• ' + item.name + ' × ' + item.count);
-      if (account.heldItem?.name) lines.push('🗡️ In hand: ' + account.heldItem.name);
-      const text = lines.length ? lines.join('\n') : 'No items yet.';
-      return interaction.reply({ content: '🎒 **' + user.username + '’s inventory**\n' + text, ephemeral: true });
     }
 
     if (!isConfiguredOwner(interaction)) {

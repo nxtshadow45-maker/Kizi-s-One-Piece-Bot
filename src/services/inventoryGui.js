@@ -3,7 +3,8 @@ import { createEmbed } from '../utils/embeds.js';
 import { formatCurrency } from '../utils/economy.js';
 import { inventoryEntries } from './berryInventory.js';
 
-const PAGE_SIZE = 20;
+const MAX_ITEMS_PER_PAGE = 20;
+const DESCRIPTION_LIMIT = 3700;
 const FILTERS = [
   { name: 'All items', value: 'all', emoji: '🎒' },
   { name: 'Weapons', value: 'weapon', emoji: '⚔️' },
@@ -45,24 +46,47 @@ function itemLine(entry) {
 export function buildInventoryGui({ user, account, viewerId, targetId, filter = 'all', page = 0 }) {
   const allItems = inventoryEntries(account);
   const filtered = filter === 'all' ? allItems : allItems.filter(item => getKind(item) === filter);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.max(0, Math.min(pageCount - 1, Number.isInteger(page) ? page : 0));
-  const pageItems = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
-  const lines = pageItems.map(itemLine);
-
-  const sections = [
+  const baseSections = [
     '💰 **Berry wallet:** ' + formatCurrency(account.wallet || 0),
     account.heldItem?.name
       ? '🗡️ **In hand:** **' + account.heldItem.name + '** — ' + worthLabel({ metadata: account.heldItem.metadata || {}, count: 1 })
-      : '🗡️ **In hand:** empty'
+      : '🗡️ **In hand:** empty',
+    '**Cargo hold — ' + (FILTERS.find(option => option.value === filter)?.name || 'All items') + '**',
   ];
-  sections.push('**Cargo hold — ' + (FILTERS.find(option => option.value === filter)?.name || 'All items') + '**');
-  sections.push(lines.length ? lines.join('\n') : 'Nothing in this section yet.');
+  const baseLength = baseSections.join('\n\n').length + 2;
+  const pages = [];
+  let currentLines = [];
+  let currentLength = baseLength;
+
+  for (const item of filtered) {
+    let line = itemLine(item);
+    // Keep the complete item name and count if imported metadata is unusually long.
+    if (line.length > DESCRIPTION_LIMIT - baseLength) {
+      line = '• **' + item.name + '** × ' + item.count;
+    }
+    const separatorLength = currentLines.length ? 1 : 0;
+    if (currentLines.length && (
+      currentLines.length >= MAX_ITEMS_PER_PAGE
+      || currentLength + separatorLength + line.length > DESCRIPTION_LIMIT - 80
+    )) {
+      pages.push(currentLines);
+      currentLines = [];
+      currentLength = baseLength;
+    }
+    currentLines.push(line);
+    currentLength += (currentLines.length > 1 ? 1 : 0) + line.length;
+  }
+  if (currentLines.length || pages.length === 0) pages.push(currentLines);
+
+  const pageCount = pages.length;
+  const safePage = Math.max(0, Math.min(pageCount - 1, Number.isInteger(page) ? page : 0));
+  const lines = pages[safePage];
+  const sections = [...baseSections, lines.length ? lines.join('\n') : 'Nothing in this section yet.'];
   if (pageCount > 1) sections.push('Page ' + (safePage + 1) + ' of ' + pageCount + ' · ' + filtered.length + ' item stacks.');
 
   const embed = createEmbed({
     title: 'Grand Line Cargo Hold',
-    description: sections.join('\n\n').slice(0, 4000),
+    description: sections.join('\n\n'),
     color: 'economy',
     footer: 'Use the category menu and page buttons to browse your full inventory.'
   }).setAuthor({ name: user.username + ' • Pirate Inventory' })
