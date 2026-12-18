@@ -18,8 +18,7 @@ export default {
     .addSubcommand(sub => sub.setName('leaderboard').setDescription('Show the richest characters in this server.'))
     .addSubcommand(sub => sub.setName('give').setDescription('Give a member Berries (owner only).')
       .addUserOption(option => option.setName('user').setDescription('Member receiving Berries').setRequired(true))
-      .addIntegerOption(option => option.setName('amount').setDescription('Whole number of Berries').setMinValue(1).setRequired(true)))
-
+      .addIntegerOption(option => option.setName('amount').setDescription('Whole number of Berries').setMinValue(1).setRequired(true))),
 
   async execute(interaction, config, client) {
     const action = interaction.options.getSubcommand();
