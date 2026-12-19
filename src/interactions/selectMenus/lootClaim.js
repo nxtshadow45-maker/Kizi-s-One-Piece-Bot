@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { addInventoryCount } from '../../services/berryInventory.js';
 import { buildLootPanel, lootOptionToken } from '../../services/berryLootPosts.js';
 import { ensureChestNumbers, loadLootAccount, saveLootAccount, updateLoot } from '../../services/lootStorage.js';
@@ -15,7 +16,8 @@ export default {
       return interaction.reply({ content: 'This loot selection is no longer available.', ephemeral: true });
     }
     const token = interaction.values[0];
-    await interaction.deferUpdate();
+    if (interaction.message?.flags?.has(MessageFlags.Ephemeral)) await interaction.deferUpdate();
+    else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const result = await updateLoot(client, interaction.guildId, async (loot, connection) => {
         const post = loot.posts[threadId];
@@ -61,7 +63,7 @@ export default {
         return interaction.editReply(buildLootPanel(threadId, result.post));
       }
       const panel = buildLootPanel(threadId, result.post, { chestNumber: result.number });
-      return interaction.editReply({ ...panel, content: 'Claimed **' + result.name + '** × ' + result.quantity + '.\n' + panel.content });
+      return interaction.editReply({ ...panel, content: 'Claimed **' + String(result.name).slice(0, 60) + '** × ' + result.quantity + '.\n' + panel.content });
     } catch {
       return interaction.editReply({ content: 'The claim could not be saved. Run /checkloot again to see the current chests.', components: [] });
     }
