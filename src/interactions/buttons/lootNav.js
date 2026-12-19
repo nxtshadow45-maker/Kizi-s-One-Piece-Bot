@@ -1,4 +1,4 @@
-import { buildLootPanel, loadLootPost, respondLootNavigation } from '../../services/berryLootPosts.js';
+import { buildLootPanel, loadLootPost, respondLootNavigation, deferLootNavigation } from '../../services/berryLootPosts.js';
 
 export default {
   name: 'loot_nav',
@@ -10,11 +10,12 @@ export default {
       || !Number.isSafeInteger(page) || page < 0) {
       return respondLootNavigation(interaction, { content: 'Run /checkloot again to browse chests.', components: [] });
     }
+    await deferLootNavigation(interaction);
     try {
       const { post } = await loadLootPost(client, interaction.guildId, threadId);
-      return respondLootNavigation(interaction, buildLootPanel(threadId, post, { chestNumber, page }));
+      return interaction.editReply(buildLootPanel(threadId, post, { chestNumber, page }));
     } catch {
-      return respondLootNavigation(interaction, { content: 'Could not load these chests. Try /checkloot again.', components: [] });
+      return interaction.editReply({ content: 'Could not load these chests. Try /checkloot again.', components: [] });
     }
   },
 };
