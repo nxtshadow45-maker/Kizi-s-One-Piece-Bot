@@ -117,6 +117,7 @@ export default {
           if (generated.length) {
             ensureChestNumbers(post, id);
             post.chests = post.chests.filter(chest => !isGeneratedChest(chest));
+            if (!post.chests.length) post.nextChestNumber = 1;
             post.updatedAt = Date.now();
           }
           removed.push({ id, generated });
