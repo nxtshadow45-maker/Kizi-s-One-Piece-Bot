@@ -1,12 +1,12 @@
 import { ChannelType, EmbedBuilder, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { randomUUID } from 'node:crypto';
 import { isStaff } from '../../services/berryRpg.js';
-import { isForumPost, saveLootPostConfig } from '../../services/berryLootPosts.js';
+import { isForumPost } from '../../services/berryLootPosts.js';
+import { allocateChest, updateLoot } from '../../services/lootStorage.js';
 import { formatBeli, generateTreasureChest } from '../../services/chestGenerator.js';
 import { CHEST_PROFILES, SECRET_LOOT_DROP_CHANCES } from '../../services/lootCatalogue.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
-const chestDestinationsInProgress = new Set();
 const rarityChoices = Object.entries(CHEST_PROFILES).map(([value, profile]) => ({
   name: profile.label,
   value,
@@ -17,7 +17,7 @@ function displayValue(item) {
   return item.valueText || 'No Beli value was supplied';
 }
 
-function buildChestEmbed(chest, interaction) {
+function buildChestEmbed(chest, interaction, number) {
   const description = chest.items.map((item, index) =>
     '**' + (index + 1) + '. ' + item.name + '**\n' +
       '• Category: ' + item.category + '\n' +
@@ -27,7 +27,7 @@ function buildChestEmbed(chest, interaction) {
   );
 
   let intro = '*A newly generated treasure chest has been placed here.*\n\n**Chest Contents**\n\n';
-  intro += description.join('\n\n');
+  intro += '**Chest ' + number + '**\n\n' + description.join('\n\n');
   intro += '\n\nUse /checkloot in this post to claim available items.';
 
   const embed = new EmbedBuilder()
@@ -106,93 +106,80 @@ function makeStoredChest(chest, messageId = null) {
 export default {
   data: new SlashCommandBuilder()
     .setName('generatechest')
-    .setDescription('Generate a weighted treasure chest in a Forum post.')
+    .setDescription('Generate treasure chests in a Forum post.')
     .addStringOption(option => option.setName('rarity')
-      .setDescription('Choose the chest rarity')
-      .addChoices(...rarityChoices)
-      .setRequired(true))
+      .setDescription('Choose the chest rarity').addChoices(...rarityChoices).setRequired(true))
     .addChannelOption(option => option.setName('post')
-      .setDescription('Forum post where the generated chest should be placed')
-      .addChannelTypes(ChannelType.PublicThread)
-      .setRequired(true)),
+      .setDescription('Forum post where the chests should appear')
+      .addChannelTypes(ChannelType.PublicThread).setRequired(true))
+    .addIntegerOption(option => option.setName('count')
+      .setDescription('Number of chests to generate').setMinValue(1).setMaxValue(20).setRequired(true)),
 
   async execute(interaction, _config, client) {
-    if (!interaction.inGuild()) {
-      return interaction.reply({
-        content: 'Use this command inside a server.',
-        flags: MessageFlags.Ephemeral,
-      });
+    if (!interaction.inGuild() || !isStaff(interaction)) {
+      return interaction.reply({ content: 'This command requires the Admin role in a server.', flags: MessageFlags.Ephemeral });
     }
-    if (!isStaff(interaction)) {
-      return interaction.reply({
-        content: 'This command requires the Admin role.',
-        flags: MessageFlags.Ephemeral,
-      });
-    }
-    if (!await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) {
-      return;
+    if (!await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) return;
+    const post = interaction.options.getChannel('post');
+    if (!post || post.guildId !== interaction.guildId || !await isForumPost(post)) {
+      return InteractionHelper.safeEditReply(interaction, { content: 'Choose a Forum post in this server.' });
     }
 
-    const rarity = interaction.options.getString('rarity');
-    const destinationPost = interaction.options.getChannel('post');
-
-    if (!destinationPost
-      || destinationPost.guildId !== interaction.guildId
-      || !await isForumPost(destinationPost)
-    ) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'Choose a Forum post in this server. Regular channels and non-Forum threads are not supported.',
-      });
-    }
-
-    const destinationKey = interaction.guildId + ':' + destinationPost.id;
-    if (chestDestinationsInProgress.has(destinationKey)) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'A chest is already being generated for that destination. Try again in a moment.',
-      });
-    }
-    chestDestinationsInProgress.add(destinationKey);
-
-    let postedMessage = null;
+    const rarity = interaction.options.getString('rarity', true);
+    const count = interaction.options.getInteger('count', true);
     try {
-      const chest = generateTreasureChest({ rarity });
-      const embed = buildChestEmbed(chest, interaction);
-      postedMessage = await destinationPost.send({
-        embeds: [embed],
-        allowedMentions: { parse: [] },
+      const generated = Array.from({ length: count }, () => {
+        const chest = generateTreasureChest({ rarity });
+        return { chest, stored: { ...makeStoredChest(chest), generationId: interaction.id } };
       });
-
-      const thread = destinationPost;
-      const chestMessageId = postedMessage.id;
-      const storedChest = makeStoredChest(chest, chestMessageId);
-      const loot = await client.db.get('berry:loot:' + interaction.guildId, { posts: {} });
-      loot.posts ||= {};
-      const previousPost = loot.posts[thread.id] || {};
-      const previousChests = Array.isArray(previousPost.chests) ? previousPost.chests : [];
-      loot.posts[thread.id] = {
-        ...previousPost,
-        name: thread.name || previousPost.name || chest.label + ' Treasure Chest',
-        parentId: destinationPost.parentId,
-        chests: [...previousChests, storedChest],
-        updatedAt: Date.now(),
-      };
-
-      if (!await saveLootPostConfig(client, interaction.guildId, loot)) {
-        throw new Error('Could not save the generated chest for /checkloot.');
+      const reserved = await updateLoot(client, interaction.guildId, loot => {
+        const record = loot.posts[post.id] ||= { name: post.name, parentId: post.parentId, chests: [] };
+        const existing = (record.chests || []).filter(chest => chest.generationId === interaction.id);
+        if (existing.length) return { value: null };
+        record.name = post.name;
+        record.parentId = post.parentId;
+        const chests = generated.map(({ chest, stored }) => ({
+          chest, stored: allocateChest(record, post.id, stored),
+        }));
+        record.updatedAt = Date.now();
+        return { changed: true, value: chests };
+      });
+      if (!reserved) {
+        return InteractionHelper.safeEditReply(interaction, { content: 'This generation was already saved for this post.' });
       }
 
-      const link = 'https://discord.com/channels/' + interaction.guildId + '/' + thread.id;
+      const posted = new Map();
+      const failed = new Set();
+      for (const { chest, stored } of reserved) {
+        try {
+          const message = await post.send({
+            embeds: [buildChestEmbed(chest, interaction, stored.number)],
+            allowedMentions: { parse: [] },
+          });
+          posted.set(stored.id, message.id);
+        } catch {
+          failed.add(stored.id);
+        }
+      }
+      await updateLoot(client, interaction.guildId, loot => {
+        const record = loot.posts[post.id];
+        if (!record) return { value: null };
+        record.chests = (record.chests || []).filter(chest => !failed.has(chest.id));
+        for (const chest of record.chests) {
+          if (posted.has(chest.id)) chest.messageId = posted.get(chest.id);
+        }
+        record.updatedAt = Date.now();
+        return { changed: true };
+      });
       return InteractionHelper.safeEditReply(interaction, {
-        content: 'Posted a new **' + chest.label + ' Treasure Chest** in Forum post <#' + thread.id + '>: ' + link,
+        content: 'Posted **' + posted.size + '** chest(s) in <#' + post.id + '>.' +
+          (failed.size ? ' **' + failed.size + '** could not be posted and were removed.' : ' Use /checkloot to choose a chest.'),
         allowedMentions: { parse: [] },
       });
-    } catch (error) {
-      if (postedMessage) await postedMessage.delete().catch(() => {});
+    } catch {
       return InteractionHelper.safeEditReply(interaction, {
-        content: 'The chest could not be posted and saved. Check the bot’s access to that Forum post and database permissions, then try again.',
+        content: 'Chest generation or saving failed. Check the post and try /checkloot before generating again.',
       });
-    } finally {
-      chestDestinationsInProgress.delete(destinationKey);
     }
   },
 };

@@ -1,6 +1,7 @@
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import { randomUUID } from 'node:crypto';
-import { cleanName, isStaff, loadLoot, saveConfig } from '../../services/berryRpg.js';
+import { cleanName, isStaff } from '../../services/berryRpg.js';
+import { allocateChest, ensureChestNumbers, updateLoot } from '../../services/lootStorage.js';
 import { isForumPost } from '../../services/berryLootPosts.js';
 
 const rarityChoices = [
@@ -23,7 +24,7 @@ function selectedForumPost(interaction) {
 
 function getChest(post, number) {
   if (!Number.isInteger(number) || number < 1) return null;
-  return post?.chests?.[number - 1] || null;
+  return post?.chests?.find((chest, index) => (chest.number || index + 1) === number) || null;
 }
 
 function parseManualList(raw, post) {
@@ -60,7 +61,7 @@ function postSummary(posts) {
           ? item.name + ' (' + item.quantity.toLocaleString() + ' Berries)'
           : item.name + ' × ' + item.quantity)
         .join(', ');
-      return 'Chest ' + (index + 1) + ': ' + (contents || 'empty');
+      return 'Chest ' + (chest.number || index + 1) + ': ' + (contents || 'empty');
     }).join('\n');
     return '• **' + entry.name + '** — ' + (entry.chests || []).length + ' chest(s)' + (chestText ? '\n' + chestText : '');
   }).join('\n\n').slice(0, 3900);
@@ -153,7 +154,7 @@ export default {
       .addIntegerOption(option => option.setName('chest')
         .setDescription('Chest number, starting at 1')
         .setMinValue(1)
-        .setMaxValue(20)
+        .setMaxValue(1000000)
         .setRequired(true))
       .addStringOption(option => option.setName('item')
         .setDescription('Name shown to players')
@@ -175,7 +176,7 @@ export default {
       .addIntegerOption(option => option.setName('chest')
         .setDescription('Chest number, starting at 1')
         .setMinValue(1)
-        .setMaxValue(20)
+        .setMaxValue(1000000)
         .setRequired(true))
       .addStringOption(option => option.setName('item')
         .setDescription('Enter the exact item name to remove')
@@ -200,7 +201,7 @@ export default {
       .addIntegerOption(option => option.setName('chest')
         .setDescription('Chest number, starting at 1')
         .setMinValue(1)
-        .setMaxValue(20)
+        .setMaxValue(1000000)
         .setRequired(true)))
     .addSubcommand(subcommand => subcommand.setName('remove-location')
       .setDescription('Delete all chest settings for a Forum post')
@@ -241,185 +242,194 @@ export default {
       return interaction.reply({ content: 'This command requires the Admin role.', ephemeral: true });
     }
 
-    const tableAction = interaction.options.getSubcommandGroup(false) === 'table';
-    const action = interaction.options.getSubcommand();
-    const loot = await loadLoot(client, interaction.guildId);
-    loot.posts ||= {};
-    loot.tables ||= {};
-
-    if (action === 'help') {
-      return interaction.reply({
-        content: [
-          '🏴‍☠️ **Loot Admin Quick Guide**',
-          '',
-          '**Easy setup:** run `/lootadmin setup`, choose a Forum post and chest count, then run `/lootadmin add-item` once per item stack.',
-          '**Quick random setup:** fill the Common, Rare, or Epic table with `/lootadmin table add`, then use `/lootadmin guided-setup`.',
-          '**Review:** `/lootadmin list` shows locations and contents; `/lootadmin table list` shows guided tables.',
-          '**Edit later:** use `/lootadmin add-item`, `remove-item`, `set-count`, or `clear-chest`.',
-          '**Replace everything at a location:** `/lootadmin replace-list` overwrites all chest contents there.',
-          '',
-          'For a manual list, use one line per stack: `chest number | item name | kind | quantity`.',
-          'Example: `1 | Wado Ichimonji | weapon | 1` or `2 | Berries | berry | 1000000`.',
-          'Kinds: berry, weapon, devil_fruit, item. A Berry quantity is the Berry amount.'
-        ].join('\n'),
-        ephemeral: true
-      });
-    }
-
-    if (action === 'list') {
-      const list = postSummary(loot.posts);
-      return interaction.reply({
-        content: '🗺️ **Configured Forum Post Chests**\n' + (list || 'No Forum posts have chest settings yet. Use `/lootadmin setup` to make the first chests.'),
-        ephemeral: true
-      });
-    }
-
-    if (tableAction && action === 'list') {
-      return interaction.reply({ content: '🎲 **Guided Loot Tables**\n' + tableSummary(loot.tables), ephemeral: true });
-    }
-
-    if (tableAction && (action === 'add' || action === 'remove')) {
-      const rarity = interaction.options.getString('rarity');
-      const itemName = cleanName(interaction.options.getString('item'));
-      if (!rarity || !itemName) {
-        return interaction.reply({ content: 'Choose a rarity and enter an item name.', ephemeral: true });
+    const response = await updateLoot(client, interaction.guildId, async loot => {
+      let changed = false;
+      const reply = payload => ({ value: payload, changed });
+      const markChanged = () => {
+        const location = interaction.options.getChannel('location');
+        if (location && loot.posts[location.id]) ensureChestNumbers(loot.posts[location.id], location.id);
+        changed = true;
+      };
+      const tableAction = interaction.options.getSubcommandGroup(false) === 'table';
+      const action = interaction.options.getSubcommand();
+      loot.posts ||= {};
+      loot.tables ||= {};
+  
+      if (action === 'help') {
+        return reply({
+          content: [
+            '🏴‍☠️ **Loot Admin Quick Guide**',
+            '',
+            '**Easy setup:** run `/lootadmin setup`, choose a Forum post and chest count, then run `/lootadmin add-item` once per item stack.',
+            '**Quick random setup:** fill the Common, Rare, or Epic table with `/lootadmin table add`, then use `/lootadmin guided-setup`.',
+            '**Review:** `/lootadmin list` shows locations and contents; `/lootadmin table list` shows guided tables.',
+            '**Edit later:** use `/lootadmin add-item`, `remove-item`, `set-count`, or `clear-chest`.',
+            '**Replace everything at a location:** `/lootadmin replace-list` overwrites all chest contents there.',
+            '',
+            'For a manual list, use one line per stack: `chest number | item name | kind | quantity`.',
+            'Example: `1 | Wado Ichimonji | weapon | 1` or `2 | Berries | berry | 1000000`.',
+            'Kinds: berry, weapon, devil_fruit, item. A Berry quantity is the Berry amount.'
+          ].join('\n'),
+          ephemeral: true
+        });
       }
-      const kind = interaction.options.getString('kind') || 'item';
-      loot.tables[rarity] ||= [];
-      if (action === 'add') {
-        if (!loot.tables[rarity].some(entry => entry.name.toLowerCase() === itemName.toLowerCase())) {
-          loot.tables[rarity].push({ name: itemName, kind });
+  
+      if (action === 'list' && !tableAction) {
+        const list = postSummary(loot.posts);
+        return reply({
+          content: '🗺️ **Configured Forum Post Chests**\n' + (list || 'No Forum posts have chest settings yet. Use `/lootadmin setup` to make the first chests.'),
+          ephemeral: true
+        });
+      }
+  
+      if (tableAction && action === 'list') {
+        return reply({ content: '🎲 **Guided Loot Tables**\n' + tableSummary(loot.tables), ephemeral: true });
+      }
+  
+      if (tableAction && (action === 'add' || action === 'remove')) {
+        const rarity = interaction.options.getString('rarity');
+        const itemName = cleanName(interaction.options.getString('item'));
+        if (!rarity || !itemName) {
+          return reply({ content: 'Choose a rarity and enter an item name.', ephemeral: true });
         }
-      } else {
-        loot.tables[rarity] = loot.tables[rarity].filter(entry => entry.name.toLowerCase() !== itemName.toLowerCase());
+        const kind = interaction.options.getString('kind') || 'item';
+        loot.tables[rarity] ||= [];
+        if (action === 'add') {
+          if (!loot.tables[rarity].some(entry => entry.name.toLowerCase() === itemName.toLowerCase())) {
+            loot.tables[rarity].push({ name: itemName, kind });
+          }
+        } else {
+          loot.tables[rarity] = loot.tables[rarity].filter(entry => entry.name.toLowerCase() !== itemName.toLowerCase());
+        }
+        markChanged();
+        return reply({
+          content: action === 'add'
+            ? 'Added **' + itemName + '** to the ' + rarity + ' guided table. Use `/lootadmin table list` to review it.'
+            : 'Removed **' + itemName + '** from the ' + rarity + ' guided table.',
+          ephemeral: true
+        });
       }
-      await saveConfig(client, 'loot', interaction.guildId, loot);
-      return interaction.reply({
-        content: action === 'add'
-          ? 'Added **' + itemName + '** to the ' + rarity + ' guided table. Use `/lootadmin table list` to review it.'
-          : 'Removed **' + itemName + '** from the ' + rarity + ' guided table.',
+  
+      const location = selectedForumPost(interaction);
+      if (!location || !await isForumPost(location)) {
+        return reply({ content: 'Choose a post inside a Forum channel in the location option.', ephemeral: true });
+      }
+      const stored = loot.posts[location.id];
+      const chestCount = interaction.options.getInteger('chests');
+      const chestNumber = interaction.options.getInteger('chest');
+      const itemName = cleanName(interaction.options.getString('item'));
+      const kind = interaction.options.getString('kind') || 'item';
+      const quantity = interaction.options.getInteger('quantity') || 1;
+  
+      if (action === 'setup') {
+        if (stored) {
+          return reply({ content: 'This post already has chests. Use `/lootadmin set-count` or edit its contents.', ephemeral: true });
+        }
+        loot.posts[location.id] = {
+          name: postName(location),
+          parentId: location.parentId,
+          chests: Array.from({ length: chestCount }, makeChest),
+          updatedAt: Date.now()
+        };
+        markChanged();
+        return reply({
+          content: '📦 Created **' + chestCount + '** empty chest(s) in **' + postName(location) + '**. Next, use `/lootadmin add-item` to fill them.',
+          ephemeral: true
+        });
+      }
+  
+      if (action === 'guided-setup') {
+        if (stored) {
+          return reply({ content: 'This post already has chests. Use `/lootadmin set-count` or edit its contents.', ephemeral: true });
+        }
+        const rarity = interaction.options.getString('rarity');
+        const table = loot.tables[rarity] || [];
+        if (!table.length) {
+          return reply({ content: 'The ' + rarity + ' table is empty. Add items with `/lootadmin table add`, then try again.', ephemeral: true });
+        }
+        loot.posts[location.id] = {
+          name: postName(location),
+          parentId: location.parentId,
+          chests: Array.from({ length: chestCount }, () => {
+            const entry = table[Math.floor(Math.random() * table.length)];
+            return { id: randomUUID(), items: [{ id: randomUUID(), name: entry.name, kind: entry.kind || 'item', quantity }] };
+          }),
+          updatedAt: Date.now()
+        };
+        markChanged();
+        return reply({
+          content: '🎲 Created **' + chestCount + '** chest(s) in **' + postName(location) + '** using the ' + rarity + ' table.',
+          ephemeral: true
+        });
+      }
+  
+      if (!stored) {
+        return reply({ content: 'This post has no chest setup yet. Start with `/lootadmin setup` or `/lootadmin guided-setup`.', ephemeral: true });
+      }
+  
+      if (action === 'remove-location') {
+        delete loot.posts[location.id];
+      } else if (action === 'set-count') {
+        if (chestCount < stored.chests.length && stored.chests.slice(chestCount).some(chest => chest.items?.some(item => item.quantity > 0))) {
+          return reply({ content: 'The extra chests still contain loot. Remove or clear those items before lowering the count.', ephemeral: true });
+        }
+        stored.chests = stored.chests.slice(0, chestCount);
+        while (stored.chests.length < chestCount) allocateChest(stored, location.id, makeChest());
+        stored.updatedAt = Date.now();
+      } else if (action === 'add-item') {
+        const chest = getChest(stored, chestNumber);
+        if (!chest) {
+          return reply({ content: 'That chest number does not exist here. Use `/lootadmin list` to see the current chest count.', ephemeral: true });
+        }
+        const activeStacks = stored.chests.reduce((sum, entry) => sum + (entry.items || []).filter(item => item.quantity > 0).length, 0);
+        if (activeStacks >= 25) {
+          return reply({ content: 'This location already has 25 item stacks. Use `/lootadmin replace-list` to reorganize them.', ephemeral: true });
+        }
+        chest.items.push({ id: randomUUID(), name: itemName, kind, quantity });
+        stored.updatedAt = Date.now();
+      } else if (action === 'remove-item') {
+        const chest = getChest(stored, chestNumber);
+        if (!chest) {
+          return reply({ content: 'That chest number does not exist here. Use `/lootadmin list` to see the current chest count.', ephemeral: true });
+        }
+        const itemIndex = chest.items.findIndex(item => item.name.toLowerCase() === itemName.toLowerCase());
+        if (itemIndex < 0) {
+          return reply({ content: 'That exact item name is not in this chest.', ephemeral: true });
+        }
+        chest.items.splice(itemIndex, 1);
+        stored.updatedAt = Date.now();
+      } else if (action === 'clear-chest') {
+        const chest = getChest(stored, chestNumber);
+        if (!chest) {
+          return reply({ content: 'That chest number does not exist here. Use `/lootadmin list` to see the current chest count.', ephemeral: true });
+        }
+        chest.items = [];
+        stored.updatedAt = Date.now();
+      } else if (action === 'replace-list') {
+        try {
+          const itemsByChest = parseManualList(interaction.options.getString('items'), stored);
+          for (const chest of stored.chests) chest.items = itemsByChest.get(chest.id) || [];
+        } catch (error) {
+          return reply({ content: error.message, ephemeral: true });
+        }
+        stored.updatedAt = Date.now();
+      }
+  
+      markChanged();
+      return reply({
+        content: action === 'remove-location'
+          ? 'Removed all chest settings for **' + postName(location) + '**.'
+          : action === 'clear-chest'
+            ? 'Cleared every item from Chest ' + chestNumber + ' at **' + postName(location) + '**.'
+            : action === 'set-count'
+              ? 'Updated **' + postName(location) + '** to **' + chestCount + '** chest(s).'
+              : action === 'replace-list'
+                ? 'Replaced all chest contents at **' + postName(location) + '**.'
+                : 'Updated loot for **' + postName(location) + '**. Use `/lootadmin list` to review it.',
         ephemeral: true
       });
-    }
-
-    const location = selectedForumPost(interaction);
-    if (!location || !await isForumPost(location)) {
-      return interaction.reply({ content: 'Choose a post inside a Forum channel in the location option.', ephemeral: true });
-    }
-    const stored = loot.posts[location.id];
-    const chestCount = interaction.options.getInteger('chests');
-    const chestNumber = interaction.options.getInteger('chest');
-    const itemName = cleanName(interaction.options.getString('item'));
-    const kind = interaction.options.getString('kind') || 'item';
-    const quantity = interaction.options.getInteger('quantity') || 1;
-
-    if (action === 'setup') {
-      if (stored) {
-        return interaction.reply({ content: 'This post already has chests. Use `/lootadmin set-count` or edit its contents.', ephemeral: true });
-      }
-      loot.posts[location.id] = {
-        name: postName(location),
-        parentId: location.parentId,
-        chests: Array.from({ length: chestCount }, makeChest),
-        updatedAt: Date.now()
-      };
-      await saveConfig(client, 'loot', interaction.guildId, loot);
-      return interaction.reply({
-        content: '📦 Created **' + chestCount + '** empty chest(s) in **' + postName(location) + '**. Next, use `/lootadmin add-item` to fill them.',
-        ephemeral: true
-      });
-    }
-
-    if (action === 'guided-setup') {
-      if (stored) {
-        return interaction.reply({ content: 'This post already has chests. Use `/lootadmin set-count` or edit its contents.', ephemeral: true });
-      }
-      const rarity = interaction.options.getString('rarity');
-      const table = loot.tables[rarity] || [];
-      if (!table.length) {
-        return interaction.reply({ content: 'The ' + rarity + ' table is empty. Add items with `/lootadmin table add`, then try again.', ephemeral: true });
-      }
-      loot.posts[location.id] = {
-        name: postName(location),
-        parentId: location.parentId,
-        chests: Array.from({ length: chestCount }, () => {
-          const entry = table[Math.floor(Math.random() * table.length)];
-          return { id: randomUUID(), items: [{ id: randomUUID(), name: entry.name, kind: entry.kind || 'item', quantity }] };
-        }),
-        updatedAt: Date.now()
-      };
-      await saveConfig(client, 'loot', interaction.guildId, loot);
-      return interaction.reply({
-        content: '🎲 Created **' + chestCount + '** chest(s) in **' + postName(location) + '** using the ' + rarity + ' table.',
-        ephemeral: true
-      });
-    }
-
-    if (!stored) {
-      return interaction.reply({ content: 'This post has no chest setup yet. Start with `/lootadmin setup` or `/lootadmin guided-setup`.', ephemeral: true });
-    }
-
-    if (action === 'remove-location') {
-      delete loot.posts[location.id];
-    } else if (action === 'set-count') {
-      if (chestCount < stored.chests.length && stored.chests.slice(chestCount).some(chest => chest.items?.some(item => item.quantity > 0))) {
-        return interaction.reply({ content: 'The extra chests still contain loot. Remove or clear those items before lowering the count.', ephemeral: true });
-      }
-      stored.chests = stored.chests.slice(0, chestCount);
-      while (stored.chests.length < chestCount) stored.chests.push(makeChest());
-      stored.updatedAt = Date.now();
-    } else if (action === 'add-item') {
-      const chest = getChest(stored, chestNumber);
-      if (!chest) {
-        return interaction.reply({ content: 'That chest number does not exist here. Use `/lootadmin list` to see the current chest count.', ephemeral: true });
-      }
-      const activeStacks = stored.chests.reduce((sum, entry) => sum + (entry.items || []).filter(item => item.quantity > 0).length, 0);
-      if (activeStacks >= 25) {
-        return interaction.reply({ content: 'This location already has 25 item stacks. Use `/lootadmin replace-list` to reorganize them.', ephemeral: true });
-      }
-      chest.items.push({ id: randomUUID(), name: itemName, kind, quantity });
-      stored.updatedAt = Date.now();
-    } else if (action === 'remove-item') {
-      const chest = getChest(stored, chestNumber);
-      if (!chest) {
-        return interaction.reply({ content: 'That chest number does not exist here. Use `/lootadmin list` to see the current chest count.', ephemeral: true });
-      }
-      const itemIndex = chest.items.findIndex(item => item.name.toLowerCase() === itemName.toLowerCase());
-      if (itemIndex < 0) {
-        return interaction.reply({ content: 'That exact item name is not in this chest.', ephemeral: true });
-      }
-      chest.items.splice(itemIndex, 1);
-      stored.updatedAt = Date.now();
-    } else if (action === 'clear-chest') {
-      const chest = getChest(stored, chestNumber);
-      if (!chest) {
-        return interaction.reply({ content: 'That chest number does not exist here. Use `/lootadmin list` to see the current chest count.', ephemeral: true });
-      }
-      chest.items = [];
-      stored.updatedAt = Date.now();
-    } else if (action === 'replace-list') {
-      try {
-        const itemsByChest = parseManualList(interaction.options.getString('items'), stored);
-        for (const chest of stored.chests) chest.items = itemsByChest.get(chest.id) || [];
-      } catch (error) {
-        return interaction.reply({ content: error.message, ephemeral: true });
-      }
-      stored.updatedAt = Date.now();
-    }
-
-    await saveConfig(client, 'loot', interaction.guildId, loot);
-    return interaction.reply({
-      content: action === 'remove-location'
-        ? 'Removed all chest settings for **' + postName(location) + '**.'
-        : action === 'clear-chest'
-          ? 'Cleared every item from Chest ' + chestNumber + ' at **' + postName(location) + '**.'
-          : action === 'set-count'
-            ? 'Updated **' + postName(location) + '** to **' + chestCount + '** chest(s).'
-            : action === 'replace-list'
-              ? 'Replaced all chest contents at **' + postName(location) + '**.'
-              : 'Updated loot for **' + postName(location) + '**. Use `/lootadmin list` to review it.',
-      ephemeral: true
     });
+    return interaction.reply(response);
   }
 };
 

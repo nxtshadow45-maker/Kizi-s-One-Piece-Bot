@@ -1,6 +1,7 @@
-import { getEconomyData, setEconomyData } from '../../utils/economy.js';
+import { MessageFlags } from 'discord.js';
 import { addInventoryCount } from '../../services/berryInventory.js';
-import { buildLootPanel, loadLootPost, lootOptionToken, saveLootPostConfig } from '../../services/berryLootPosts.js';
+import { buildLootPanel, lootOptionToken } from '../../services/berryLootPosts.js';
+import { ensureChestNumbers, loadLootAccount, saveLootAccount, updateLoot } from '../../services/lootStorage.js';
 
 function inventoryKeyFor(item) {
   const slug = item.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -14,95 +15,57 @@ export default {
     if (!interaction.guildId || !threadId || !interaction.values?.[0]) {
       return interaction.reply({ content: 'This loot selection is no longer available.', ephemeral: true });
     }
-
-    const selectedValue = interaction.values[0];
-    const isLegacyValue = selectedValue.includes('~');
-    const [legacyChestId, legacyItemId] = isLegacyValue ? selectedValue.split('~') : [];
-    if (isLegacyValue && (!legacyChestId || !legacyItemId)) {
-      return interaction.reply({ content: 'That loot selection is invalid.', ephemeral: true });
-    }
-
-    const lockKey = 'cache:berry-loot-claim:' + interaction.guildId + ':' + threadId;
-    const locked = await client.db.setIfAbsent?.(lockKey, interaction.user.id, 20);
-    if (locked !== true) {
-      return interaction.reply({ content: locked == null
-        ? 'The shared loot store is unavailable, so no item was taken. Please try again later.'
-        : 'Someone is already taking loot from this post. Try again in a moment.', ephemeral: true });
-    }
-
+    const token = interaction.values[0];
+    if (interaction.message?.flags?.has(MessageFlags.Ephemeral)) await interaction.deferUpdate();
+    else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
-      const { loot, post } = await loadLootPost(client, interaction.guildId, threadId);
-      if (!post) {
-        return interaction.update({ content: 'This Forum post has no chest setup now.', components: [] });
-      }
-
-      const match = (post.chests || []).flatMap(chest =>
-        (chest.items || []).map(item => ({ chest, item })),
-      ).find(({ chest, item }) => item.quantity > 0 && (
-        isLegacyValue
-          ? chest.id === legacyChestId && item.id === legacyItemId
-          : lootOptionToken(chest.id, item.id) === selectedValue
-      ));
-      const chest = match?.chest;
-      const item = match?.item;
-      if (!chest || !item) {
-        const panel = buildLootPanel(threadId, post);
-        return interaction.update({ ...panel, content: 'That item has already been taken.\n' + panel.content });
-      }
-
-      const account = await getEconomyData(client, interaction.guildId, interaction.user.id);
-      const originalAccount = structuredClone(account);
-      if (item.kind === 'berry') {
-        const nextBalance = (account.wallet || 0) + item.quantity;
-        if (!Number.isSafeInteger(nextBalance)) {
-          return interaction.update({ content: 'Your Berry balance is too high to receive this stack. Contact staff to adjust it.', components: [] });
+      const result = await updateLoot(client, interaction.guildId, async (loot, connection) => {
+        const post = loot.posts[threadId];
+        if (!post) return { value: { status: 'missing' } };
+        ensureChestNumbers(post, threadId);
+        const match = post.chests.flatMap(chest => chest.items.map(item => ({ chest, item })))
+          .find(({ chest, item }) => Number.isInteger(item.quantity) && item.quantity > 0 &&
+            (token.includes('~') ? chest.id + '~' + item.id === token : lootOptionToken(chest.id, item.id) === token));
+        if (!match) return { value: { status: 'unavailable', post } };
+        const { chest, item } = match;
+        const account = await loadLootAccount(connection, interaction.guildId, interaction.user.id);
+        if (item.kind === 'berry') {
+          const balance = (account.wallet || 0) + item.quantity;
+          if (!Number.isSafeInteger(balance)) throw new Error('Your Berry balance is too high for this stack.');
+          account.wallet = balance;
+        } else {
+          addInventoryCount(account, inventoryKeyFor(item), 1, item.name, {
+            kind: item.kind || 'item',
+            source: 'loot',
+            category: item.category || 'Treasure',
+            rarity: item.rarity || 'unknown',
+            worth: Number.isSafeInteger(item.value) ? item.value : null,
+            valueText: item.valueText || null,
+            staffApprovalRequired: item.staffApprovalRequired === true,
+          });
         }
-        account.wallet = nextBalance;
-      } else {
-        addInventoryCount(account, inventoryKeyFor(item), 1, item.name, {
-          kind: item.kind,
-          source: 'loot',
-          category: item.category || 'Treasure',
-          rarity: item.rarity || 'unknown',
-          worth: Number.isSafeInteger(item.value) ? item.value : null,
-          valueText: item.valueText || null,
-          staffApprovalRequired: item.staffApprovalRequired === true,
+        await saveLootAccount(connection, interaction.guildId, interaction.user.id, account);
+        const quantity = item.kind === 'berry' ? item.quantity : 1;
+        post.claimHistory ||= [];
+        post.claimHistory.push({
+          username: interaction.user.username, itemName: item.name, kind: item.kind, quantity, claimedAt: Date.now(),
         });
+        post.claimHistory = post.claimHistory.slice(-25);
+        if (item.kind === 'berry') item.quantity = 0;
+        else item.quantity -= 1;
+        post.updatedAt = Date.now();
+        return { changed: true, value: { status: 'claimed', post, number: chest.number, name: item.name, quantity } };
+      });
+      if (result.status === 'missing') {
+        return interaction.editReply({ content: 'This Forum post has no saved chests now.', components: [] });
       }
-
-      if (!(await setEconomyData(client, interaction.guildId, interaction.user.id, account))) {
-        return interaction.update({ content: 'I could not save your reward, so the chest was left unchanged. Please try again.', components: [] });
+      if (result.status === 'unavailable') {
+        return interaction.editReply(buildLootPanel(threadId, result.post));
       }
-
-      const claim = {
-        username: interaction.user.username,
-        itemName: item.name,
-        kind: item.kind,
-        quantity: item.kind === 'berry' ? item.quantity : 1,
-        claimedAt: Date.now(),
-      };
-      post.claimHistory ||= [];
-      post.claimHistory.push(claim);
-      post.claimHistory = post.claimHistory.slice(-25);
-
-      if (item.kind === 'berry') {
-        chest.items = chest.items.filter(entry => entry.id !== item.id);
-      } else {
-        item.quantity -= 1;
-        if (item.quantity <= 0) chest.items = chest.items.filter(entry => entry.id !== item.id);
-      }
-      post.chests = post.chests.filter(entry => entry.items?.some(lootItem => lootItem.quantity > 0));
-      post.updatedAt = Date.now();
-
-      if (await saveLootPostConfig(client, interaction.guildId, loot) === false) {
-        await setEconomyData(client, interaction.guildId, interaction.user.id, originalAccount);
-        return interaction.update({ content: 'I could not update the chest, so the item was returned. Please try again.', components: [] });
-      }
-
-      const updatedPost = loot.posts[threadId];
-      return interaction.update(buildLootPanel(threadId, updatedPost));
-    } finally {
-      await client.db.delete(lockKey).catch(() => {});
+      const panel = buildLootPanel(threadId, result.post, { chestNumber: result.number });
+      return interaction.editReply({ ...panel, content: 'Claimed **' + String(result.name).slice(0, 60) + '** × ' + result.quantity + '.\n' + panel.content });
+    } catch {
+      return interaction.editReply({ content: 'The claim could not be saved. Run /checkloot again to see the current chests.', components: [] });
     }
-  }
+  },
 };
