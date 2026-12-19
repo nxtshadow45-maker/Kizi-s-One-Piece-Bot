@@ -127,3 +127,9 @@ export async function loadLootPost(client, guildId, threadId) {
   const post = preparePost(loot.posts?.[threadId] || null, threadId);
   return { loot, post };
 }
+
+export function deferLootNavigation(interaction) {
+  return interaction.message?.flags?.has(MessageFlags.Ephemeral)
+    ? interaction.deferUpdate()
+    : interaction.deferReply({ flags: MessageFlags.Ephemeral });
+}
