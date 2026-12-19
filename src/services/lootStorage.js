@@ -59,6 +59,10 @@ export function ensureChestNumbers(post, threadId) {
         ? next++ : candidate;
     }
     used.add(chest.number);
+    if (!Array.isArray(chest.items)) chest.items = [];
+    for (const [itemIndex, item] of chest.items.entries()) {
+      if (!item.id) item.id = 'legacy-item:' + chest.number + ':' + (itemIndex + 1);
+    }
     next = Math.max(next, chest.number + 1);
   }
   post.nextChestNumber = next;
