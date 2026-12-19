@@ -38,7 +38,7 @@ export function availableLoot(post) {
 }
 
 function safeName(name) {
-  return escapeMarkdown(String(name || 'Unknown').slice(0, 100));
+  return escapeMarkdown(String(name || 'Unknown').slice(0, 60));
 }
 
 function navigation(threadId, chestNumber, page, pageCount) {
@@ -72,7 +72,7 @@ export function buildLootPanel(threadId, rawPost, { chestNumber = 0, page = 0 } 
     const lines = ['📦 **' + safeName(post.name) + '** has **' + chests.length + '** chest(s).'];
     for (const chest of entries) {
       const count = (chest.items || []).filter(item => Number.isInteger(item.quantity) && item.quantity > 0).length;
-      lines.push('• Chest ' + chest.number + ' — ' + safeName(chest.name || 'Treasure Chest') + ' · ' + count + ' item stack(s)');
+      lines.push('• Chest ' + chest.number + ' · ' + count + ' item stack(s)');
     }
     lines.push('Choose a chest to search.' + (pageCount > 1 ? ' Page ' + (current + 1) + ' of ' + pageCount + '.' : ''));
     const menu = new StringSelectMenuBuilder()
