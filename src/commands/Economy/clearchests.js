@@ -1,6 +1,7 @@
 import { ChannelType, MessageFlags, SlashCommandBuilder } from 'discord.js';
-import { isStaff, loadLoot } from '../../services/berryRpg.js';
-import { isForumPost, saveLootPostConfig } from '../../services/berryLootPosts.js';
+import { isStaff } from '../../services/berryRpg.js';
+import { isForumPost } from '../../services/berryLootPosts.js';
+import { ensureChestNumbers, updateLoot } from '../../services/lootStorage.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
 function isGeneratedChest(chest) {
@@ -15,7 +16,7 @@ function isGeneratedChestMessage(message, botId) {
   );
 }
 
-async function deleteGeneratedChestMessages(thread, chestEntries, botId) {
+async function deleteGeneratedChestMessages(thread, chestEntries, botId, cutoff) {
   const candidates = new Map();
   if (!thread?.messages?.fetch) return { deleted: 0, failed: 0 };
 
@@ -34,7 +35,7 @@ async function deleteGeneratedChestMessages(thread, chestEntries, botId) {
     if (!page?.size) break;
 
     for (const message of page.values()) {
-      if (isGeneratedChestMessage(message, botId)) candidates.set(message.id, message);
+      if (message.createdTimestamp <= cutoff && isGeneratedChestMessage(message, botId)) candidates.set(message.id, message);
     }
     scannedMessages += page.size;
     const oldestMessage = page.last();
@@ -84,120 +85,61 @@ async function fetchForumThreads(forum) {
 export default {
   data: new SlashCommandBuilder()
     .setName('clearchests')
-    .setDescription('Remove generated chest loot from a Forum post or an entire Forum.')
+    .setDescription('Remove generated chests from a Forum post or all posts in a Forum.')
     .addChannelOption(option => option.setName('location')
-      .setDescription('Choose a Forum post or its parent Forum channel')
-      .addChannelTypes(ChannelType.GuildForum, ChannelType.PublicThread)
-      .setRequired(true)),
+      .setDescription('Forum post or parent Forum to clear')
+      .addChannelTypes(ChannelType.GuildForum, ChannelType.PublicThread).setRequired(true)),
 
   async execute(interaction, _config, client) {
-    if (!interaction.inGuild()) {
-      return interaction.reply({
-        content: 'Use this command inside a server.',
-        flags: MessageFlags.Ephemeral,
-      });
+    if (!interaction.inGuild() || !isStaff(interaction)) {
+      return interaction.reply({ content: 'This command requires the Admin role in a server.', flags: MessageFlags.Ephemeral });
     }
-    if (!isStaff(interaction)) {
-      return interaction.reply({
-        content: 'This command requires the Admin role.',
-        flags: MessageFlags.Ephemeral,
-      });
-    }
-    if (!await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) {
-      return;
-    }
-
+    if (!await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral })) return;
     const location = interaction.options.getChannel('location');
-    if (!location || location.guildId !== interaction.guildId) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'Choose a Forum channel or Forum post in this server.',
-      });
+    const isForum = location?.type === ChannelType.GuildForum;
+    if (!location || location.guildId !== interaction.guildId || (!isForum && !await isForumPost(location))) {
+      return InteractionHelper.safeEditReply(interaction, { content: 'Choose a Forum post or its parent Forum.' });
     }
 
-    const isForumChannel = location.type === ChannelType.GuildForum;
-    const isPost = await isForumPost(location);
-    if (!isForumChannel && !isPost) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'Choose a Forum channel or a post inside a Forum channel.',
-      });
-    }
-
-    const loot = await loadLoot(client, interaction.guildId);
-    const targetMap = new Map();
-    const forumThreads = new Map();
-    let archivedScanFailed = false;
-    if (isForumChannel) {
-      for (const [threadId, post] of Object.entries(loot.posts || {})) {
-        if (post?.parentId === location.id) targetMap.set(threadId, post);
-      }
-      const discovered = await fetchForumThreads(location);
-      archivedScanFailed = discovered.archivedScanFailed;
-      for (const [threadId, thread] of discovered.threads) {
-        forumThreads.set(threadId, thread);
-        if (!targetMap.has(threadId)) {
-          targetMap.set(threadId, {
-            name: thread.name,
-            parentId: location.id,
-            chests: [],
-          });
+    const cutoff = Date.now();
+    const found = isForum ? await fetchForumThreads(location) : { threads: new Map(), archivedScanFailed: false };
+    if (!isForum) found.threads.set(location.id, location);
+    try {
+      const targets = await updateLoot(client, interaction.guildId, loot => {
+        const ids = new Set(found.threads.keys());
+        if (isForum) {
+          for (const [id, post] of Object.entries(loot.posts)) if (post.parentId === location.id) ids.add(id);
         }
+        const removed = [];
+        for (const id of ids) {
+          const post = loot.posts[id];
+          const generated = (post?.chests || []).filter(isGeneratedChest);
+          if (generated.length) {
+            ensureChestNumbers(post, id);
+            post.chests = post.chests.filter(chest => !isGeneratedChest(chest));
+            post.updatedAt = Date.now();
+          }
+          removed.push({ id, generated });
+        }
+        return { changed: removed.some(target => target.generated.length), value: removed };
+      });
+      let records = 0, messages = 0, failed = 0, scanLimit = false;
+      for (const { id, generated } of targets) {
+        records += generated.length;
+        const thread = found.threads.get(id) || await interaction.guild.channels.fetch(id).catch(() => null);
+        const result = await deleteGeneratedChestMessages(thread, generated, client.user.id, cutoff);
+        messages += result.deleted;
+        failed += result.failed;
+        scanLimit ||= result.scanLimitReached;
       }
-    } else {
-      targetMap.set(location.id, loot.posts?.[location.id] || {
-        name: location.name,
-        parentId: location.parentId,
-        chests: [],
-      });
-    }
-    const targets = [...targetMap.entries()];
-
-    if (!targets.length) {
       return InteractionHelper.safeEditReply(interaction, {
-        content: 'No Forum posts were found to scan.',
+        content: 'Cleared ' + records + ' generated chest record(s) and deleted ' + messages + ' chest message(s).' +
+          (failed ? ' ' + failed + ' message(s) could not be deleted.' : '') +
+          (scanLimit ? ' Some older messages were not scanned.' : '') +
+          (found.archivedScanFailed ? ' Some archived posts could not be scanned.' : ''),
       });
+    } catch {
+      return InteractionHelper.safeEditReply(interaction, { content: 'Could not save the chest cleanup. Please try again.' });
     }
-
-    let removedChestCount = 0;
-    const threadsToClean = [];
-    for (const [threadId, post] of targets) {
-      const chests = Array.isArray(post.chests) ? post.chests : [];
-      const generated = chests.filter(isGeneratedChest);
-      removedChestCount += generated.length;
-      post.chests = chests.filter(chest => !isGeneratedChest(chest));
-      post.updatedAt = Date.now();
-      threadsToClean.push({ threadId, generated });
-    }
-
-    if (removedChestCount > 0 && await saveLootPostConfig(client, interaction.guildId, loot) === false) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'I could not save the cleanup, so no generated chest data was removed.',
-      });
-    }
-
-    let deletedMessages = 0;
-    let failedMessageDeletes = 0;
-  let scanLimitReached = false;
-    for (const { threadId, generated } of threadsToClean) {
-      const thread = isPost && threadId === location.id
-        ? location
-        : forumThreads.get(threadId) || await interaction.guild.channels.fetch(threadId).catch(() => null);
-      const result = await deleteGeneratedChestMessages(thread, generated, client.user.id);
-      deletedMessages += result.deleted;
-      failedMessageDeletes += result.failed;
-      scanLimitReached ||= result.scanLimitReached;
-    }
-
-    if (removedChestCount === 0 && deletedMessages === 0) {
-      return InteractionHelper.safeEditReply(interaction, {
-        content: 'No generated chests were found in that ' + (isForumChannel ? 'Forum.' : 'post.'),
-      });
-    }
-
-    const message = 'Cleared ' + removedChestCount + ' generated chest record(s) and deleted ' +
-      deletedMessages + ' chest message(s).' +
-      (failedMessageDeletes ? ' ' + failedMessageDeletes + ' message(s) could not be deleted; the loot records are still cleared.' : '') +
-      (scanLimitReached ? ' A post had more than 10,000 messages, so older messages were not scanned.' : '') +
-      (archivedScanFailed ? ' Some archived Forum posts could not be scanned; check the bot’s Read Message History permission.' : '');
-    return InteractionHelper.safeEditReply(interaction, { content: message });
   },
 };
