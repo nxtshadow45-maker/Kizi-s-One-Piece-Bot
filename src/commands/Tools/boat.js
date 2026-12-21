@@ -5,6 +5,7 @@ import {
   calculateTravelDuration,
   formatShip,
   getBoats,
+  boatChoices,
   getShipSpeedMultiplier,
   MAX_TRAVEL_DURATION_MS,
 } from '../../services/berryShips.js';
@@ -103,15 +104,8 @@ export default {
     const focused = interaction.options.getFocused(true);
     if (focused.name !== 'boat') return interaction.respond([]);
 
-    const query = String(focused.value || '').toLowerCase();
-    const boats = await getBoats(client, interaction.guildId, interaction.user.id);
-    return interaction.respond(boats
-      .filter(boat => [boat.name, boat.shipClass, boat.quality, formatShip(boat)]
-        .filter(Boolean).join(' ').toLowerCase().includes(query)
-        || String(boat.id || '').toLowerCase().startsWith(query))
-      .sort((first, second) => Number(second.createdAt || 0) - Number(first.createdAt || 0))
-      .slice(0, 25)
-      .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: String(boat.id) })));
+    const choices = await boatChoices(interaction, client);
+    return interaction.respond(choices);
   },
 
   async execute(interaction, _config, client) {
@@ -135,9 +129,9 @@ export default {
     }
 
     const guildId = interaction.guildId;
-    const journeys = await getJourneys(client, guildId);
 
     if (action === 'confirm') {
+      const journeys = await getJourneys(client, guildId);
       const user = interaction.options.getUser('user');
       if (journeys[user.id]?.status !== 'pending') {
         return replyAfterDefer(interaction, 'There is no pending manual departure for that member.');
@@ -166,7 +160,8 @@ export default {
       const journey = (await getJourneys(client, guildId))[interaction.user.id];
       if (!journey) return replyAfterDefer(interaction, 'You do not have an active journey.');
 
-      const ownedBoats = await getBoats(client, guildId, interaction.user.id);
+      const ownedBoats = await getBoats(client, guildId, interaction.user.id).catch(() => null);
+      if (!ownedBoats) return replyAfterDefer(interaction, 'Fleet storage is temporarily unavailable. Please try again.');
       const journeyBoat = ownedBoats.find(boat => boat.id === journey.boatId) || {
         name: journey.boatName,
         shipClass: journey.boatClass,
@@ -193,7 +188,8 @@ export default {
     }
 
     if (action === 'fleet') {
-      const boats = await getBoats(client, guildId, interaction.user.id);
+      const boats = await getBoats(client, guildId, interaction.user.id).catch(() => null);
+    if (!boats) return replyAfterDefer(interaction, 'Fleet storage is temporarily unavailable. Please try again.');
       if (!boats.length) {
         return replyAfterDefer(interaction, 'Your fleet is empty. Run /shipyard catalog to find a ship.');
       }
@@ -209,6 +205,7 @@ export default {
       return replyAfterDefer(interaction, 'Choose a valid boat command.');
     }
 
+    const journeys = await getJourneys(client, guildId);
     if (journeys[interaction.user.id]) {
       return replyAfterDefer(interaction, 'Finish your current journey before starting another. Journeys cannot be cancelled or skipped.');
     }
@@ -237,7 +234,8 @@ export default {
       return replyAfterDefer(interaction, 'Choose two different journey locations.');
     }
 
-    const boats = await getBoats(client, guildId, interaction.user.id);
+    const boats = await getBoats(client, guildId, interaction.user.id).catch(() => null);
+    if (!boats) return replyAfterDefer(interaction, 'Fleet storage is temporarily unavailable. Please try again.');
     const boat = boats.find(item => String(item.id) === boatId)
       || boats.find(item => String(item.name || '').toLowerCase() === String(boatId).toLowerCase());
     if (!boat) {

@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { formatCurrency } from '../../utils/economy.js';
-import { adjustBerries, isConfiguredOwner, loadJourneyConfig } from '../../services/berryRpg.js';
+import { isConfiguredOwner, loadJourneyConfig } from '../../services/berryRpg.js';
+import { loadLootAccount, saveLootAccount } from '../../services/lootStorage.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import {
   calculateTravelDuration,
@@ -10,7 +10,8 @@ import {
   getBoats,
   getShipSpeedMultiplier,
   priceBoat,
-  saveBoats,
+  updateBoats,
+  boatChoices,
   SHIP_CLASSES,
   SHIP_QUALITIES,
   CUSTOM_SHIP_PRICE_MIN,
@@ -19,37 +20,6 @@ import {
 
 const classChoices = Object.entries(SHIP_CLASSES).map(([value, ship]) => ({ name: ship.label, value }));
 const qualityChoices = Object.entries(SHIP_QUALITIES).map(([value, quality]) => ({ name: quality.label, value }));
-const activeShipyardUsers = new Set();
-
-async function acquireFleetLock(client, guildId, userId) {
-  const localKey = guildId + ':' + userId;
-  if (activeShipyardUsers.has(localKey)) return null;
-  activeShipyardUsers.add(localKey);
-
-  const databaseKey = 'cache:shipyard:fleet:' + guildId + ':' + userId;
-  const token = randomUUID();
-  try {
-    const acquired = await client.db.setIfAbsent(databaseKey, token, 120);
-    if (acquired !== true) {
-      activeShipyardUsers.delete(localKey);
-      return null;
-    }
-    return { localKey, databaseKey, token };
-  } catch (error) {
-    activeShipyardUsers.delete(localKey);
-    throw error;
-  }
-}
-
-async function releaseFleetLock(client, lock) {
-  try {
-    if (await client.db.get(lock.databaseKey) === lock.token) {
-      await client.db.delete(lock.databaseKey);
-    }
-  } finally {
-    activeShipyardUsers.delete(lock.localKey);
-  }
-}
 
 function defaultShipName(shipClass, boats) {
   const base = shipClass === 'custom' ? 'Custom Ship' : SHIP_CLASSES[shipClass].label;
@@ -160,15 +130,7 @@ export default {
     const focused = interaction.options.getFocused(true);
     if (focused.name !== 'boat') return interaction.respond([]);
 
-    const boats = await getBoats(client, interaction.guildId, interaction.user.id);
-    const query = String(focused.value || '').toLowerCase();
-    return interaction.respond(boats
-      .filter(boat => [boat.name, boat.shipClass, boat.quality, formatShip(boat)]
-        .filter(Boolean).join(' ').toLowerCase().includes(query)
-        || String(boat.id || '').toLowerCase().startsWith(query))
-      .sort((first, second) => Number(second.createdAt || 0) - Number(first.createdAt || 0))
-      .slice(0, 25)
-      .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: String(boat.id) })));
+    return interaction.respond(await boatChoices(interaction, client));
   },
 
   async execute(interaction, _config, client) {
@@ -198,7 +160,8 @@ export default {
     }
 
     if (action === 'boats') {
-      const boats = await getBoats(client, guildId, interaction.user.id);
+      const boats = await getBoats(client, guildId, interaction.user.id).catch(() => null);
+      if (!boats) return replyAfterDefer(interaction, 'Fleet storage is temporarily unavailable. Please try again.');
       if (!boats.length) {
         return replyAfterDefer(interaction, '🚢 Your fleet is empty. Run /shipyard catalog to browse ships.');
       }
@@ -239,93 +202,39 @@ export default {
         return replyAfterDefer(interaction, error.message);
       }
 
-      const fleetLock = await acquireFleetLock(client, guildId, recipient.id).catch(() => null);
-      if (!fleetLock) {
-        return replyAfterDefer(interaction, 'That member’s fleet is being updated or the fleet lock is unavailable. Wait a moment and try again.');
-      }
-      let debited = false;
-      let newBalance = null;
-      let shipSaveStarted = false;
-      let createdBoatId = null;
-      let boatsBefore = [];
       try {
-        boatsBefore = await getBoats(client, guildId, recipient.id);
-        const name = requestedName || defaultShipName(shipClass, boatsBefore);
-        if (boatsBefore.some(boat => String(boat.name || '').toLowerCase() === name.toLowerCase())) {
-          return replyAfterDefer(interaction, 'You already have a ship with that name. Choose another name or leave it blank for a unique default.');
-        }
-
-        const boat = createBoat({
-          name,
-          shipClass,
-          quality,
-          price: action === 'buy' ? price : 0,
+        const result = await updateBoats(client, guildId, recipient.id, async (boats, connection) => {
+          const name = requestedName || defaultShipName(shipClass, boats);
+          if (boats.some(boat => String(boat.name || '').toLowerCase() === name.toLowerCase())) {
+            throw new Error('That member already has a ship with that name. Choose another name.');
+          }
+          const boat = createBoat({ name, shipClass, quality, price: action === 'buy' ? price : 0 });
+          let balance = null;
+          if (action === 'buy') {
+            const account = await loadLootAccount(connection, guildId, recipient.id);
+            if (!Number.isSafeInteger(account.wallet) || account.wallet < price) {
+              throw new Error('Not enough berries for this purchase.');
+            }
+            account.wallet -= price;
+            balance = account.wallet;
+            await saveLootAccount(connection, guildId, recipient.id, account);
+          }
+          boats.push(boat);
+          return { boat, balance };
         });
-        createdBoatId = boat.id;
-        const boatsAfter = [...boatsBefore, boat];
-
-        if (action === 'buy') {
-          newBalance = await adjustBerries(client, guildId, recipient.id, -price);
-          debited = true;
-        }
-
-        shipSaveStarted = true;
-        await saveBoats(client, guildId, recipient.id, boatsAfter);
-        const savedBoats = await getBoats(client, guildId, recipient.id);
-        if (!savedBoats.some(savedBoat => savedBoat.id === boat.id)) {
-          throw new Error('The ship was not confirmed in your saved fleet.');
-        }
-
-        const costText = action === 'buy'
-          ? ' for ' + formatCurrency(price)
-          : ' (granted by staff)';
-        const nameNote = requestedName ? '' : ' We gave it the unique name **' + boat.name + '**.';
-        const priceNote = action === 'buy' && shipClass !== 'custom' && customPrice !== null
-          ? ' The custom-price field was ignored; the catalog price was used.'
-          : '';
-        const balanceNote = action === 'buy'
-          ? '\nRemaining wallet: ' + formatCurrency(newBalance)
-          : '';
-        const title = action === 'buy' ? 'Ship purchased!' : 'Ship granted!';
-        const grantUseNote = action === 'grant'
-          ? ' They can view it with /boat fleet and select it in /boat start.'
-          : '';
+        const costText = action === 'buy' ? ' for ' + formatCurrency(price) : ' (granted by staff)';
+        const nameNote = requestedName ? '' : ' We gave it the unique name **' + result.boat.name + '**.';
+        const balanceNote = action === 'buy' ? '\nRemaining wallet: ' + formatCurrency(result.balance) : '';
         return replyAfterDefer(interaction,
-          '⚓ **' + title + '**\n' + recipient.toString() + ' now owns ' +
-          formatShip(boat) + costText + '.' + nameNote + priceNote + balanceNote + grantUseNote,
+          '⚓ **' + (action === 'buy' ? 'Ship purchased!' : 'Ship granted!') + '**\n' +
+          recipient.toString() + ' now owns ' + formatShip(result.boat) + costText + '.' + nameNote + balanceNote,
         );
       } catch (error) {
-        let rollbackFailed = false;
-        if (shipSaveStarted) {
-          try {
-            await saveBoats(client, guildId, recipient.id, boatsBefore);
-            const restoredBoats = await getBoats(client, guildId, recipient.id);
-            if (createdBoatId && restoredBoats.some(savedBoat => savedBoat.id === createdBoatId)) {
-              rollbackFailed = true;
-            }
-          } catch {
-            rollbackFailed = true;
-          }
+        if (error.message === 'Not enough berries for this purchase.') {
+          return replyAfterDefer(interaction, 'You need ' + formatCurrency(price) + ' in your wallet to buy this ship.');
         }
-        if (debited && !rollbackFailed) {
-          await adjustBerries(client, guildId, recipient.id, price).catch(() => {
-            rollbackFailed = true;
-          });
-        }
-        if (action === 'buy' && !debited && error.message === 'Not enough berries for this purchase.') {
-          return replyAfterDefer(interaction,
-            'You need ' + formatCurrency(price) + ' in your wallet to buy this ship. No Berries were deducted.',
-          );
-        }
-        const detail = rollbackFailed
-          ? ' A rollback could not be confirmed; please ask an Admin to check your fleet and Berry balance before retrying.'
-          : ' No charge should remain.';
-        return replyAfterDefer(interaction,
-          (action === 'buy' ? 'The purchase' : 'The ship grant') +
-          ' could not be completed.' + detail,
-        );
-      } finally {
-        await releaseFleetLock(client, fleetLock).catch(() => {});
+        if (error.message.startsWith('That member already has a ship')) return replyAfterDefer(interaction, error.message);
+        return replyAfterDefer(interaction, 'Could not save the fleet. Please check /boat fleet before retrying.');
       }
     }
 
@@ -333,37 +242,29 @@ export default {
       return replyAfterDefer(interaction, 'Choose a shipyard action.');
     }
 
-    const fleetLock = await acquireFleetLock(client, guildId, interaction.user.id).catch(() => null);
-    if (!fleetLock) {
-      return replyAfterDefer(interaction, 'Your fleet is being updated or the fleet lock is unavailable. Wait a moment and try again.');
-    }
-
     try {
-      const boats = await getBoats(client, guildId, interaction.user.id);
       const boatId = interaction.options.getString('boat');
-      const index = boats.findIndex(boat => String(boat.id) === boatId || String(boat.name || '').toLowerCase() === String(boatId).toLowerCase());
-      if (index < 0) {
-        return replyAfterDefer(interaction, 'That ship is not in your current fleet. Run /boat fleet to see your saved ships, then try again.');
-      }
-
-      if (action === 'rename') {
-        const name = String(interaction.options.getString('name') || '').trim().slice(0, 80);
-        if (!name) return replyAfterDefer(interaction, 'Enter the ship’s new name.');
-        if (boats.some((boat, boatIndex) =>
-          boatIndex !== index && String(boat.name || '').toLowerCase() === name.toLowerCase()
-        )) {
-          return replyAfterDefer(interaction, 'You already have a ship with that name.');
+      const name = action === 'rename' ? String(interaction.options.getString('name') || '').trim().slice(0, 80) : null;
+      if (action === 'rename' && !name) return replyAfterDefer(interaction, 'Enter the ship’s new name.');
+      await updateBoats(client, guildId, interaction.user.id, boats => {
+        const index = boats.findIndex(boat => String(boat.id) === boatId ||
+          String(boat.name || '').toLowerCase() === String(boatId).toLowerCase());
+        if (index < 0) throw new Error('That ship is not in your current fleet. Run /boat fleet and select it again.');
+        if (action === 'rename') {
+          if (boats.some((boat, i) => i !== index && String(boat.name || '').toLowerCase() === name.toLowerCase())) {
+            throw new Error('You already have a ship with that name.');
+          }
+          boats[index].name = name;
+        } else {
+          boats.splice(index, 1);
         }
-        boats[index].name = name;
-        await saveBoats(client, guildId, interaction.user.id, boats);
-        return replyAfterDefer(interaction, '🚢 Renamed your ship to **' + name + '**.');
-      }
-
-      boats.splice(index, 1);
-      await saveBoats(client, guildId, interaction.user.id, boats);
-      return replyAfterDefer(interaction, '🗑️ Removed that ship from your fleet.');
-    } finally {
-      await releaseFleetLock(client, fleetLock).catch(() => {});
+      });
+      return replyAfterDefer(interaction, action === 'rename'
+        ? '🚢 Renamed your ship to **' + name + '**.' : '🗑️ Removed that ship from your fleet.');
+    } catch (error) {
+      const message = error.message.startsWith('That ship is not') || error.message.startsWith('You already have')
+        ? error.message : 'Could not update your fleet. Please check /boat fleet before retrying.';
+      return replyAfterDefer(interaction, message);
     }
   },
 };

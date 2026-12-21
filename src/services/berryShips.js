@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { pgConfig } from '../config/database/postgres.js';
+import { logger } from '../utils/logger.js';
 
 const boatsKey = (guildId, userId) => 'berry:boats:' + guildId + ':' + userId;
 
@@ -28,21 +30,85 @@ export const SHIP_QUALITIES = {
   special: { label: 'Special Vessel', priceMultiplier: 3 },
 };
 
-export async function getBoats(client, guildId, userId) {
-  const boats = await client.db.get(boatsKey(guildId, userId), []);
-  if (Array.isArray(boats)) return boats.filter(boat => boat && typeof boat === 'object');
-  if (boats && typeof boats === 'object') {
-    return Object.entries(boats)
-      .filter(([, boat]) => boat && typeof boat === 'object')
-      .map(([storedId, boat]) => ({ ...boat, id: String(boat.id || storedId) }));
-  }
-  return [];
+// Legacy fleets may be objects or arrays, and some older entries lack IDs.
+function normalizeBoats(raw, key) {
+  if (raw == null) return [];
+  if (typeof raw === 'string') raw = JSON.parse(raw);
+  if (!raw || typeof raw !== 'object') throw new Error('Saved fleet could not be read.');
+  const entries = Object.entries(raw);
+  const used = new Set();
+  return entries.map(([storedId, boat], index) => {
+    if (!boat || typeof boat !== 'object' || Array.isArray(boat)) {
+      throw new Error('Saved fleet contains an invalid ship.');
+    }
+    const fallback = Array.isArray(raw) ? '' : storedId;
+    let id = String(boat.id || fallback || '');
+    if (!id || id.length > 100 || used.has(id)) {
+      id = 'legacy-' + createHash('sha256').update(key + ':' + index).digest('hex').slice(0, 32);
+    }
+    if (used.has(id)) throw new Error('Saved fleet contains duplicate ship IDs.');
+    used.add(id);
+    return { ...boat, id };
+  });
 }
 
-export async function saveBoats(client, guildId, userId, boats) {
-  const saved = await client.db.set(boatsKey(guildId, userId), boats);
-  if (saved !== true) throw new Error('Could not persist the member’s ship fleet.');
-  return boats;
+export async function getBoats(client, guildId, userId) {
+  const key = boatsKey(guildId, userId);
+  try {
+    return normalizeBoats(await client.db.getStrict(key, null), key);
+  } catch (cause) {
+    throw new Error('Fleet storage is temporarily unavailable. Please try again.', { cause });
+  }
+}
+
+// Every fleet writer uses the same transaction. Never replace a fleet using
+// a default returned after a failed read or restore an older snapshot.
+export async function updateBoats(client, guildId, userId, operation) {
+  const key = boatsKey(guildId, userId);
+  return client.db.withTransaction(async connection => {
+    await connection.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+    const result = await connection.query(
+      'SELECT value FROM ' + pgConfig.tables.temp_data +
+      ' WHERE key = $1 AND (expires_at IS NULL OR expires_at > NOW()) FOR UPDATE', [key],
+    );
+    const boats = normalizeBoats(result.rows[0]?.value, key);
+    const value = await operation(boats, connection);
+    await connection.query(
+      'INSERT INTO ' + pgConfig.tables.temp_data + ' (key, value, expires_at) VALUES ($1, $2, NULL) ' +
+      'ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, expires_at = NULL',
+      [key, JSON.stringify(boats)],
+    );
+    return value;
+  });
+}
+
+// Discord autocomplete must respond within three seconds. A slow read should
+// never produce a fabricated fleet or block the interaction until it expires.
+export async function boatChoices(interaction, client) {
+  if (!interaction.guildId) return [];
+  let timer;
+  try {
+    const boats = await Promise.race([
+      getBoats(client, interaction.guildId, interaction.user.id),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Fleet lookup timed out')), 1800);
+      }),
+    ]);
+    const query = String(interaction.options.getFocused(true).value || '').toLowerCase();
+    return boats
+      .filter(boat => [boat.name, boat.shipClass, boat.quality, formatShip(boat), boat.id]
+        .filter(Boolean).join(' ').toLowerCase().includes(query))
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .slice(0, 25)
+      .map(boat => ({ name: formatShip(boat).replaceAll('*', '').slice(0, 100), value: boat.id }));
+  } catch (error) {
+    logger.warn('Fleet autocomplete unavailable', {
+      guildId: interaction.guildId, command: interaction.commandName, error: error.message,
+    });
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function priceBoat(shipClass, quality, customPrice = null) {
